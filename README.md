@@ -8,10 +8,7 @@ A VR exposure trainer for practicing presentations in a low-stakes setting. The 
 
 | Member | Role |
 |---|---|
-| Name 1 | Team lead, XR setup & Quest build |
-| Name 2 | Audience behaviour (animations, AudienceMember) |
-| Name 3 | Voice analysis & pacing logic (MicInput, AudienceManager) |
-| Name 4 | Environment, UI & comfort settings |
+| Diyorbek Ismoilov | Team lead, XR setup & Quest build |
 
 ## Problem and use case
 
