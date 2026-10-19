@@ -26,6 +26,16 @@ Fear of public speaking is very common, and practice opportunities with a real a
 3. Each NPC blends between bored and attentive animations based on engagement, with individual random variation so the crowd does not move in sync. Attentive NPCs turn their heads toward the user.
 4. An **Intensity** (comfort) setting caps how negative the audience can become, so beginners start with a friendly crowd.
 5. Ending the session triggers staggered applause.
+6. **Controls:** A / F1 = start talk, B / F2 = end talk (applause + feedback), X / F3 = comfort level (Low / Medium / High).
+
+- [x] Lecture hall scene (one-click builder: VR Trainer > Build Lecture Hall)
+- [x] Microphone-based speech / pause detection
+- [x] Pacing → engagement model
+- [x] Procedural audience: attentive, slouching, phone checking, murmuring, applause
+- [x] Comfort intensity setting (Low / Medium / High)
+- [x] Speaker HUD with live engagement and post-talk feedback
+- [ ] Deployment tested on Meta Quest
+- [ ] Usability testing with real user
 
 ## How to build and run
 
