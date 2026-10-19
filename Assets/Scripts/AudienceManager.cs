@@ -8,8 +8,9 @@ using UnityEngine;
 ///  - Well-timed pauses (0.6–2.5 s) raise engagement.
 ///  - Long silences (> 4 s) lower it (audience fidgets, murmurs).
 ///  - Talking non-stop for too long ("rushing") slowly lowers it.
-/// The Intensity slider is the comfort control: it caps how negative the audience can get,
-/// so beginners can start with a friendly crowd.
+/// The Intensity setting is the comfort control: it caps how negative the audience can get,
+/// so beginners can start with a friendly crowd (Week 13 comfort).
+/// It also collects simple session statistics for the end-of-talk feedback.
 /// </summary>
 public class AudienceManager : MonoBehaviour
 {
@@ -37,26 +38,58 @@ public class AudienceManager : MonoBehaviour
     public float Engagement { get; private set; } = 0.7f;
     public State Current { get; private set; } = State.Idle;
     public float Intensity { get => intensity; set => intensity = Mathf.Clamp01(value); }
+    public MicInput Mic => mic;
+
+    // session statistics (shown on the HUD after the talk)
+    public float SessionSeconds { get; private set; }
+    public int GoodPauses { get; private set; }
+    public int LongPauses { get; private set; }
+    public float CurrentSilence => silenceTimer;
+    public float AverageEngagement => SessionSeconds > 0f ? engagementSum / SessionSeconds : Engagement;
 
     public event Action<State> StateChanged;
 
-    readonly List<AudienceMember> members = new List<AudienceMember>();
+    readonly List<IAudienceMember> members = new List<IAudienceMember>();
     float target = 0.7f;
-    float silenceTimer, speakTimer;
-    bool wasSpeaking;
+    float silenceTimer, speakTimer, engagementSum;
+    bool wasSpeaking, longCounted;
 
-    public void Register(AudienceMember m) { if (!members.Contains(m)) members.Add(m); }
-    public void Unregister(AudienceMember m) => members.Remove(m);
+    static readonly float[] IntensityLevels = { 0.25f, 0.5f, 0.85f };
+    static readonly string[] IntensityNames = { "Low", "Medium", "High" };
+
+    public string IntensityLabel
+    {
+        get
+        {
+            int best = 0;
+            for (int i = 1; i < IntensityLevels.Length; i++)
+                if (Mathf.Abs(IntensityLevels[i] - intensity) < Mathf.Abs(IntensityLevels[best] - intensity)) best = i;
+            return IntensityNames[best];
+        }
+    }
+
+    public void CycleIntensity()
+    {
+        int idx = Array.IndexOf(IntensityNames, IntensityLabel);
+        intensity = IntensityLevels[(idx + 1) % IntensityLevels.Length];
+    }
+
+    public void Register(IAudienceMember m) { if (m != null && !members.Contains(m)) members.Add(m); }
+    public void Unregister(IAudienceMember m) => members.Remove(m);
 
     public void StartSession()
     {
         Engagement = target = 0.7f;
         silenceTimer = speakTimer = 0f;
+        SessionSeconds = engagementSum = 0f;
+        GoodPauses = LongPauses = 0;
+        wasSpeaking = longCounted = false;
         SetState(State.Listening);
     }
 
     public void EndSession()
     {
+        if (Current != State.Listening) return;
         SetState(State.Applause);
         foreach (var m in members) m.Applaud(UnityEngine.Random.Range(0f, 0.6f));
     }
@@ -67,28 +100,35 @@ public class AudienceManager : MonoBehaviour
 
         float dt = Time.deltaTime;
         bool speaking = mic.IsSpeaking;
+        SessionSeconds += dt;
 
         if (speaking)
         {
             if (!wasSpeaking && silenceTimer >= goodPauseMin)
             {
                 // a pause just ended
-                if (silenceTimer <= goodPauseMax) target += goodPauseBonus;
+                if (silenceTimer <= goodPauseMax) { target += goodPauseBonus; GoodPauses++; }
                 speakTimer = 0f; // any real pause resets the "rushing" timer
             }
             speakTimer += dt;
             silenceTimer = 0f;
+            longCounted = false;
             if (speakTimer > rushingTime) target -= rushingDrop * dt;
         }
         else
         {
             silenceTimer += dt;
-            if (silenceTimer > longPause) target -= longPauseDrop * dt;
+            if (silenceTimer > longPause)
+            {
+                target -= longPauseDrop * dt;
+                if (!longCounted) { LongPauses++; longCounted = true; }
+            }
         }
 
         // comfort floor: lower intensity -> audience never drops too low
         target = Mathf.Clamp(target, 1f - intensity, 1f);
         Engagement = Mathf.MoveTowards(Engagement, target, smoothing * dt);
+        engagementSum += Engagement * dt;
         wasSpeaking = speaking;
 
         TryMurmur(dt);

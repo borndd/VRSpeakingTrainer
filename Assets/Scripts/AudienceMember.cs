@@ -12,7 +12,7 @@ using UnityEngine;
 ///   trigger "Applaud"    -> sitting clapping clip
 /// </summary>
 [RequireComponent(typeof(Animator))]
-public class AudienceMember : MonoBehaviour
+public class AudienceMember : MonoBehaviour, IAudienceMember
 {
     [SerializeField] Transform head;              // head bone, optional
     [SerializeField, Range(0f, 1f)] float maxLookWeight = 0.6f;

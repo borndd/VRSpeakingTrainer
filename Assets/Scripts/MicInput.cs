@@ -19,6 +19,7 @@ public class MicInput : MonoBehaviour
 
     public float Level { get; private set; }
     public bool IsSpeaking { get; private set; }
+    public bool HasDevice => clip != null;
 
     AudioClip clip;
     string device;

@@ -2,27 +2,65 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 /// <summary>
-/// Starts / ends the presentation with controller buttons
-/// (e.g. A = start, B = end -> applause). Assign actions from the XRI Default Input Actions.
+/// Controls for the talk. Bindings are created in code, so no Input Actions asset is needed.
+///   Start talk      : A (right controller)  or F1
+///   End talk        : B (right controller)  or F2
+///   Comfort level   : X (left controller)   or F3  (Low / Medium / High)
+/// F-keys are used so they do not clash with the XR Device Simulator in the Editor.
 /// </summary>
 public class SessionInput : MonoBehaviour
 {
     [SerializeField] AudienceManager audience;
-    [SerializeField] InputActionReference startAction;
-    [SerializeField] InputActionReference endAction;
+
+    InputAction startAction, endAction, intensityAction;
+
+    void Awake()
+    {
+        startAction = new InputAction("StartTalk", InputActionType.Button);
+        startAction.AddBinding("<XRController>{RightHand}/primaryButton");
+        startAction.AddBinding("<Keyboard>/f1");
+
+        endAction = new InputAction("EndTalk", InputActionType.Button);
+        endAction.AddBinding("<XRController>{RightHand}/secondaryButton");
+        endAction.AddBinding("<Keyboard>/f2");
+
+        intensityAction = new InputAction("ComfortLevel", InputActionType.Button);
+        intensityAction.AddBinding("<XRController>{LeftHand}/primaryButton");
+        intensityAction.AddBinding("<Keyboard>/f3");
+    }
 
     void OnEnable()
     {
-        if (startAction != null) { startAction.action.Enable(); startAction.action.performed += OnStart; }
-        if (endAction != null) { endAction.action.Enable(); endAction.action.performed += OnEnd; }
+        startAction.performed += OnStart;
+        endAction.performed += OnEnd;
+        intensityAction.performed += OnIntensity;
+        startAction.Enable();
+        endAction.Enable();
+        intensityAction.Enable();
     }
 
     void OnDisable()
     {
-        if (startAction != null) startAction.action.performed -= OnStart;
-        if (endAction != null) endAction.action.performed -= OnEnd;
+        startAction.performed -= OnStart;
+        endAction.performed -= OnEnd;
+        intensityAction.performed -= OnIntensity;
+        startAction.Disable();
+        endAction.Disable();
+        intensityAction.Disable();
     }
 
-    void OnStart(InputAction.CallbackContext _) => audience.StartSession();
-    void OnEnd(InputAction.CallbackContext _) => audience.EndSession();
+    void OnStart(InputAction.CallbackContext _)
+    {
+        if (audience != null && audience.Current != AudienceManager.State.Listening) audience.StartSession();
+    }
+
+    void OnEnd(InputAction.CallbackContext _)
+    {
+        if (audience != null) audience.EndSession();
+    }
+
+    void OnIntensity(InputAction.CallbackContext _)
+    {
+        if (audience != null) audience.CycleIntensity();
+    }
 }
