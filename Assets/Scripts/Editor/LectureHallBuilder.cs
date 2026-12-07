@@ -7,13 +7,23 @@ using UnityEngine.SceneManagement;
 /// <summary>
 /// Menu: VR Trainer > Build Lecture Hall
 /// Builds the whole scene in one click: floor, stage, lectern, stepped seating,
-/// procedural audience, managers, HUD, and places the XR Origin on the stage.
+/// audience, managers, HUD, teleprompter, and places the XR Origin on the stage.
 /// Template demo objects are hidden (not deleted). Run it again to rebuild.
+///
+/// Realistic audience: if Assets/Audience/Characters contains rigged character models
+/// (e.g. from Mixamo) and Assets/Audience/Animations contains the seated clips,
+/// every seat gets a random real character with AudienceMember.cs.
+/// Otherwise the old primitive figures (ProceduralAudienceMember) are built.
 /// </summary>
 public static class LectureHallBuilder
 {
     const string RootName = "Lecture Hall";
     const string MatFolder = "Assets/Materials/Generated";
+    const string CharactersFolder = "Assets/Audience/Characters";
+
+    // Where a character stands relative to its seat (seat local space, +Z = towards the stage).
+    // If the people float above or sink into the chairs, change Y; if they sit too far forward/back, change Z.
+    static readonly Vector3 CharacterOffset = new Vector3(0f, 0f, 0f);
 
     static readonly Color[] Shirts =
     {
@@ -33,7 +43,7 @@ public static class LectureHallBuilder
 
         // remove previous build
         foreach (var go in scene.GetRootGameObjects())
-            if (go.name == RootName || go.name == "Managers" || go.name == "Speaker HUD")
+            if (go.name == RootName || go.name == "Managers" || go.name == "Speaker HUD" || go.name == "Teleprompter")
                 Undo.DestroyObjectImmediate(go);
 
         // hide template demo content
@@ -55,6 +65,16 @@ public static class LectureHallBuilder
         Box(root.transform, "Lectern", new Vector3(1.1f, 0.85f, 0.2f), new Vector3(0.6f, 1.1f, 0.45f), Mat("Wood", new Color(0.38f, 0.25f, 0.16f)));
         Box(root.transform, "Left Wall", new Vector3(-7f, 2f, 3f), new Vector3(0.2f, 4f, 14f), Mat("Wall", new Color(0.78f, 0.76f, 0.72f)));
         Box(root.transform, "Right Wall", new Vector3(7f, 2f, 3f), new Vector3(0.2f, 4f, 14f), Mat("Wall", new Color(0.78f, 0.76f, 0.72f)));
+
+        // ---------------------------------------------------------------- realistic characters?
+        List<GameObject> characters = LoadCharacters();
+        RuntimeAnimatorController audienceController = null;
+        if (characters.Count > 0)
+        {
+            audienceController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(AudienceAnimatorBuilder.ControllerPath);
+            if (audienceController == null) audienceController = AudienceAnimatorBuilder.Build();
+        }
+        bool realistic = characters.Count > 0 && audienceController != null;
 
         // ---------------------------------------------------------------- seating
         var seating = new GameObject("Audience").transform;
@@ -86,6 +106,12 @@ public static class LectureHallBuilder
 
                 // leave a few seats empty so it looks natural
                 if (rng.NextDouble() < 0.18) continue;
+                if (realistic)
+                {
+                    BuildCharacter(seat, characters[rng.Next(characters.Count)], audienceController);
+                    count++;
+                    continue;
+                }
                 int shirtIdx = rng.Next(Shirts.Length);
                 Material shirt = Mat("Shirt " + shirtIdx, Shirts[shirtIdx]);
                 int skinIdx = rng.Next(Skins.Length);
@@ -113,7 +139,14 @@ public static class LectureHallBuilder
         var hud = hudGo.AddComponent<StatusHUD>();
         SetRef(hud, "audience", audience);
         SetRef(hud, "barMaterial", Mat("HUD Bar", new Color(0.18f, 0.83f, 0.75f)));
-        SetRef(hud, "barBackMaterial", Mat("HUD Bar Back", new Color(0.2f, 0.25f, 0.33f)));
+        SetRef(hud, "barBackMaterial", Mat("HUD Bar Back", new Color(0.35f, 0.40f, 0.50f)));
+
+        // ---------------------------------------------------------------- teleprompter (talk titles + notes)
+        var prompter = new GameObject("Teleprompter");
+        Undo.RegisterCreatedObjectUndo(prompter, "Build Lecture Hall");
+        prompter.transform.position = new Vector3(-1.35f, 0.8f, 1.15f);   // floor monitor left of the HUD
+        var board = prompter.AddComponent<TeleprompterBoard>();
+        SetRef(board, "audience", audience);
 
         // ---------------------------------------------------------------- speaker position
         GameObject origin = null;
@@ -130,7 +163,42 @@ public static class LectureHallBuilder
         EditorSceneManager.MarkSceneDirty(scene);
         AssetDatabase.SaveAssets();
         Selection.activeGameObject = root;
-        Debug.Log("Lecture Hall built: " + count + " audience members.");
+        Debug.Log("Lecture Hall built: " + count + (realistic ? " realistic" : " procedural") + " audience members.");
+    }
+
+    // ------------------------------------------------------------------ realistic characters
+    static List<GameObject> LoadCharacters()
+    {
+        var list = new List<GameObject>();
+        if (!AssetDatabase.IsValidFolder(CharactersFolder)) return list;
+        foreach (var guid in AssetDatabase.FindAssets("t:GameObject", new[] { CharactersFolder }))
+        {
+            var go = AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+            var anim = go != null ? go.GetComponent<Animator>() : null;
+            if (anim != null && anim.avatar != null && anim.avatar.isHuman) list.Add(go);
+            else if (go != null) Debug.LogWarning("Skipped " + go.name + ": not a Humanoid character.");
+        }
+        return list;
+    }
+
+    static void BuildCharacter(Transform seat, GameObject model, RuntimeAnimatorController controller)
+    {
+        var go = (GameObject)PrefabUtility.InstantiatePrefab(model);
+        go.name = "Person (" + model.name + ")";
+        go.transform.SetParent(seat, false);
+        go.transform.localPosition = CharacterOffset;
+        go.transform.localRotation = Quaternion.identity;   // seat already faces the stage
+
+        var anim = go.GetComponent<Animator>();
+        anim.runtimeAnimatorController = controller;
+        anim.applyRootMotion = false;                      // stay in the chair
+        anim.cullingMode = AnimatorCullingMode.CullUpdateTransforms; // cheaper when out of view (Quest)
+
+        var src = go.AddComponent<AudioSource>();
+        src.playOnAwake = false;
+        src.spatialBlend = 1f; // 3D sound: murmurs and claps come from where the person sits
+        var member = go.AddComponent<AudienceMember>();
+        SetRef(member, "voice", src);
     }
 
     // ------------------------------------------------------------------ helpers

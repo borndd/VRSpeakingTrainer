@@ -1,0 +1,11 @@
+# Introduction
+Hello everyone, my name is ...
+Today I will talk about ...
+# Why it matters
+Fact or story that shows the problem.
+# Main idea
+Explain your solution in 2-3 sentences.
+# Example
+One concrete example the audience can imagine.
+# Conclusion
+Repeat the main idea. Thank the audience.

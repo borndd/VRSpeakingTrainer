@@ -10,6 +10,9 @@ using UnityEngine;
 ///   float   "Engagement" -> blend tree: 0 = bored/fidget idle, 1 = attentive idle
 ///   trigger "Murmur"     -> sitting talking clip
 ///   trigger "Applaud"    -> sitting clapping clip
+/// (VR Trainer > Build Audience Animator creates this controller automatically.)
+/// Humanoid characters turn their head to the speaker with Animator IK (OnAnimatorIK),
+/// which works for any rig; other rigs fall back to rotating the head bone.
 /// </summary>
 [RequireComponent(typeof(Animator))]
 public class AudienceMember : MonoBehaviour, IAudienceMember
@@ -28,6 +31,7 @@ public class AudienceMember : MonoBehaviour, IAudienceMember
     AudienceManager manager;
     Transform speaker;
     float sensitivity, offset;
+    bool useIK;
 
     void Awake()
     {
@@ -35,13 +39,14 @@ public class AudienceMember : MonoBehaviour, IAudienceMember
         sensitivity = Random.Range(0.8f, 1.2f);
         offset = Random.Range(-0.1f, 0.1f);
         anim.speed = Random.Range(0.9f, 1.1f);
+        useIK = anim.isHuman;
+        if (head == null && anim.isHuman) head = anim.GetBoneTransform(HumanBodyBones.Head);
     }
 
     void Start()
     {
         manager = FindFirstObjectByType<AudienceManager>();
         if (manager != null) manager.Register(this);
-        if (Camera.main != null) speaker = Camera.main.transform; // XR camera = user's head
         anim.Play(0, 0, Random.value); // desync idle loops
     }
 
@@ -52,15 +57,25 @@ public class AudienceMember : MonoBehaviour, IAudienceMember
 
     void Update()
     {
+        if (speaker == null && Camera.main != null) speaker = Camera.main.transform; // XR camera = user's head
         if (manager == null) return;
         float e = Mathf.Clamp01((manager.Engagement + offset) * sensitivity);
         anim.SetFloat(EngagementHash, e, 0.3f, Time.deltaTime);
     }
 
+    void OnAnimatorIK(int layerIndex)
+    {
+        // attentive members turn their head (and a little of the body) toward the user
+        if (!useIK || speaker == null || manager == null) return;
+        float weight = Mathf.Clamp01((manager.Engagement + offset) * sensitivity) * maxLookWeight;
+        anim.SetLookAtWeight(weight, 0.1f, 1f, 0.5f, 0.6f);
+        anim.SetLookAtPosition(speaker.position);
+    }
+
     void LateUpdate()
     {
-        // attentive members turn their head toward the user
-        if (head == null || speaker == null || manager == null) return;
+        // non-humanoid rigs: rotate the head bone directly
+        if (useIK || head == null || speaker == null || manager == null) return;
         Vector3 dir = speaker.position - head.position;
         if (dir.sqrMagnitude < 0.001f) return;
         Quaternion look = Quaternion.LookRotation(dir);
