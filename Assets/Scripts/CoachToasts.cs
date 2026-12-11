@@ -9,6 +9,7 @@ using UnityEngine;
 ///   "Keep going"           when a silence gets too long
 ///   "Look left" / ...      when one side of the audience has been ignored
 ///   "30 seconds left" / "Time is up"   when a talk length is set
+///   "Slow down a little"   when the live pace stays above ~185 words/min
 /// Can be turned off in the menu (Settings > Live tips).
 /// Setup: none, it creates itself when the scene has an AudienceManager.
 /// </summary>
@@ -29,7 +30,7 @@ public class CoachToasts : MonoBehaviour
     class Toast { public Transform root; public float age; }
     readonly List<Toast> toasts = new List<Toast>();
     readonly float[] zoneCooldown = new float[3];
-    float pauseCooldown;
+    float pauseCooldown, paceCooldown, fastSeconds;
     bool warned30, warnedOver;
     Material plateMat;
 
@@ -68,6 +69,8 @@ public class CoachToasts : MonoBehaviour
     {
         warned30 = warnedOver = false;
         pauseCooldown = 0f;
+        paceCooldown = 20f;
+        fastSeconds = 0f;
         for (int i = 0; i < 3; i++) zoneCooldown[i] = 12f;   // no eye tips in the first seconds
         if (s != AudienceManager.State.Listening) ClearAll();
     }
@@ -89,6 +92,7 @@ public class CoachToasts : MonoBehaviour
             pauseCooldown -= dt;
             CheckEyeContact(dt);
             CheckTime();
+            CheckPace(dt);
         }
         Animate(dt);
     }
@@ -104,6 +108,20 @@ public class CoachToasts : MonoBehaviour
             string where = z == 0 ? "Look left" : z == 1 ? "Look at the middle" : "Look right";
             Show(where + " - they feel ignored", Blue);
             return;                                  // one tip at a time
+        }
+    }
+
+    // rushing for more than 6 seconds in a row -> "slow down"
+    void CheckPace(float dt)
+    {
+        paceCooldown -= dt;
+        float wpm = audience.LiveWordsPerMinute;
+        fastSeconds = wpm > 185f ? fastSeconds + dt : 0f;
+        if (fastSeconds > 6f && paceCooldown <= 0f)
+        {
+            paceCooldown = 25f;
+            fastSeconds = 0f;
+            Show($"Slow down a little (~{wpm:0} words/min)", Yellow);
         }
     }
 

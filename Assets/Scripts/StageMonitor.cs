@@ -140,6 +140,14 @@ public class StageMonitor : MonoBehaviour
             SetBar(e);
             footer.text = $"Looking: {LookName(audience.Gaze.Current)}    Comfort: {audience.IntensityLabel}    B (F2) to end";
         }
+        else if (state == AudienceManager.State.Questions)
+        {
+            header.text = "Q & A"; header.color = Yellow;
+            timer.color = Grey;
+            engagement.text = "Answer the question"; engagement.color = Color.white;
+            SetBar(audience.Engagement);
+            footer.text = "B (F2) = next question";
+        }
         else // results
         {
             float avg = audience.AverageEngagement;
@@ -171,7 +179,9 @@ public class StageMonitor : MonoBehaviour
         micText.text = !hasMic ? "No microphone" : speaking ? "Speaking" : "Silent";
         micText.color = speaking ? Green : Grey;
         float pause = audience.CurrentSilence;
-        pauseText.text = state == AudienceManager.State.Listening ? $"Pause {pause:0.0} s" : "";
+        float liveWpm = audience.LiveWordsPerMinute;
+        string pace = liveWpm > 0f ? $"   {liveWpm:0} wpm" : "";
+        pauseText.text = state == AudienceManager.State.Listening ? $"Pause {pause:0.0} s{pace}" : "";
         pauseText.color = pause > 4f ? Red : pause > 2.5f ? Yellow : Grey;
     }
 

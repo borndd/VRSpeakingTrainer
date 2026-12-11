@@ -14,7 +14,7 @@ using UnityEngine;
 /// </summary>
 public class AudienceManager : MonoBehaviour
 {
-    public enum State { Idle, Listening, Applause }
+    public enum State { Idle, Listening, Questions, Applause }
 
     [SerializeField] MicInput mic;
 
@@ -156,14 +156,31 @@ public class AudienceManager : MonoBehaviour
         SetState(State.Listening);
     }
 
+    /// <summary>How many audience questions follow the talk (0 = straight to applause). Set in the menu.</summary>
+    public int QuestionCount { get; set; }
+
     public void EndSession()
     {
         if (Current != State.Listening) return;
-        SetState(State.Applause);
         if (mic != null) mic.EndAnalysis();
+        if (QuestionCount > 0) SetState(State.Questions);   // QuestionTime runs the Q&A, then calls FinishQuestions
+        else BeginApplause();
+    }
+
+    public void FinishQuestions()
+    {
+        if (Current == State.Questions) BeginApplause();
+    }
+
+    void BeginApplause()
+    {
+        SetState(State.Applause);
         foreach (var m in members)
             if (IsVisible(m)) m.Applaud(UnityEngine.Random.Range(0f, 0.6f));
     }
+
+    /// <summary>Live words per minute over the last 15 s (0 = not enough speech yet).</summary>
+    public float LiveWordsPerMinute => Voice != null ? Voice.RecentWordsPerMinute() : 0f;
 
     void Update()
     {

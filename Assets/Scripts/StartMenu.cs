@@ -73,7 +73,7 @@ public class StartMenu : MonoBehaviour
     readonly Dictionary<Collider, MenuButton> byCollider = new Dictionary<Collider, MenuButton>();
     readonly Dictionary<Page, GameObject> pages = new Dictionary<Page, GameObject>();
 
-    int comfort = 1, size = 2, length, keyIndex = -1;
+    int comfort = 1, size = 2, length, questionCount = 2, keyIndex = -1;
     bool notes = true, tips = true, keyboardMode, controllerSearched;
 
     Page page = Page.Hidden;
@@ -105,8 +105,8 @@ public class StartMenu : MonoBehaviour
     MenuButton lastHovered;
     readonly GameObject[] ringSegments = new GameObject[24];
     Material ringDim, ringLit;
-    readonly TextMeshPro[] statValues = new TextMeshPro[4];
-    readonly TextMeshPro[] statLabels = new TextMeshPro[4];
+    readonly TextMeshPro[] statValues = new TextMeshPro[5];
+    readonly TextMeshPro[] statLabels = new TextMeshPro[5];
     readonly GameObject[] silenceMarks = new GameObject[12];
     readonly GameObject[] bars = new GameObject[60];
     readonly Material[] barColors = new Material[6];
@@ -239,13 +239,14 @@ public class StartMenu : MonoBehaviour
         // SETTINGS
         Transform set = NewPage(Page.Settings);
         Txt(set, "Settings", new Vector2(0f, h * 0.38f), new Vector2(w * 0.9f, h * 0.1f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
-        OptionRow(set, "Audience mood", h * 0.26f, AudienceManager.IntensityNames, () => comfort, v => comfort = v);
-        moodHelpText = Txt(set, "", new Vector2(w * 0.1f, h * 0.175f), new Vector2(w * 0.72f, h * 0.05f), TextAlignmentOptions.Left, Grey);
-        OptionRow(set, "Audience size", h * 0.085f, SizeNames, () => size, v => size = v);
-        OptionRow(set, "Talk length", -h * 0.04f, LengthNames, () => length, v => length = v);
-        OptionRow(set, "Notes board", -h * 0.165f, new[] { "On", "Off" }, () => notes ? 0 : 1, v => notes = v == 0);
-        OptionRow(set, "Live tips", -h * 0.29f, new[] { "On", "Off" }, () => tips ? 0 : 1, v => tips = v == 0);
-        AddButton(Page.Settings, set, "Back", new Vector2(0f, -h * 0.41f), new Vector2(w * 0.22f, h * 0.08f), ButtonColor, () => SetPage(Page.Home));
+        OptionRow(set, "Audience mood", h * 0.27f, AudienceManager.IntensityNames, () => comfort, v => comfort = v);
+        moodHelpText = Txt(set, "", new Vector2(w * 0.1f, h * 0.195f), new Vector2(w * 0.72f, h * 0.05f), TextAlignmentOptions.Left, Grey);
+        OptionRow(set, "Audience size", h * 0.115f, SizeNames, () => size, v => size = v);
+        OptionRow(set, "Talk length", h * 0.01f, LengthNames, () => length, v => length = v);
+        OptionRow(set, "Questions after", -h * 0.095f, new[] { "Off", "1", "2", "3" }, () => questionCount, v => questionCount = v);
+        OptionRow(set, "Notes board", -h * 0.20f, new[] { "On", "Off" }, () => notes ? 0 : 1, v => notes = v == 0);
+        OptionRow(set, "Live tips", -h * 0.305f, new[] { "On", "Off" }, () => tips ? 0 : 1, v => tips = v == 0);
+        AddButton(Page.Settings, set, "Back", new Vector2(0f, -h * 0.42f), new Vector2(w * 0.22f, h * 0.08f), ButtonColor, () => SetPage(Page.Home));
 
         // CONTROLS
         Transform help = NewPage(Page.Help);
@@ -316,11 +317,11 @@ public class StartMenu : MonoBehaviour
             silenceMarks[i].SetActive(false);
         }
 
-        string[] statNames = { "Pace", "Voice (pitch variety)", "Volume", "Eye contact  L / C / R" };
-        float sw = w * 0.205f;
-        for (int i = 0; i < 4; i++)
+        string[] statNames = { "Pace", "Voice (pitch variety)", "Volume", "Eye contact  L / C / R", "Q&A answers" };
+        float sw = w * 0.168f;
+        for (int i = 0; i < statNames.Length; i++)
         {
-            float x = -w * 0.3375f + i * w * 0.225f;
+            float x = -w * 0.36f + i * w * 0.18f;
             Box("Stat" + i, after, new Vector3(x, -h * 0.15f, ZCard), new Vector3(sw, h * 0.18f, 0.004f), Mat(CardColor), false);
             statValues[i] = Txt(after, "-", new Vector2(x, -h * 0.125f), new Vector2(sw * 0.9f, h * 0.08f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
             statLabels[i] = Txt(after, statNames[i], new Vector2(x, -h * 0.205f), new Vector2(sw * 0.9f, h * 0.04f), TextAlignmentOptions.Center, Grey);
@@ -629,6 +630,18 @@ public class StartMenu : MonoBehaviour
         var gz = a.Gaze;
         statValues[3].text = $"{Pct(gz.AudienceShare(GazeTracker.Zone.Left))} / {Pct(gz.AudienceShare(GazeTracker.Zone.Center))} / {Pct(gz.AudienceShare(GazeTracker.Zone.Right))}";
         statValues[3].color = Gauge(gz.Score);
+
+        // Q&A
+        var qa = QuestionTime.LastAnswers;
+        if (qa.Count == 0) Stat(4, "-", "-");
+        else
+        {
+            float talk = 0f, think = 0f;
+            foreach (var x in qa) { talk += x.answerSeconds; think += x.thinkSeconds; }
+            talk /= qa.Count; think /= qa.Count;
+            bool good = think <= 6f && talk >= 8f && talk <= 90f;
+            Stat(4, $"{qa.Count} <size=60%>avg {talk:0} s</size>", good ? "Good" : "Ok");
+        }
     }
 
     // ---------- listen to your talk ----------
@@ -796,6 +809,7 @@ public class StartMenu : MonoBehaviour
         length = PlayerPrefs.GetInt("pst.length", 0);
         notes = PlayerPrefs.GetInt("pst.notes", 1) == 1;
         tips = PlayerPrefs.GetInt("pst.tips", 1) == 1;
+        questionCount = PlayerPrefs.GetInt("pst.questions", 2);
     }
 
     void ApplySettings()
@@ -805,12 +819,14 @@ public class StartMenu : MonoBehaviour
         audience.TargetSeconds = LengthValues[length];
         if (prompter != null) prompter.gameObject.SetActive(notes);
         CoachToasts.Enabled = tips;
+        audience.QuestionCount = questionCount;
 
         PlayerPrefs.SetInt("pst.comfort", comfort);
         PlayerPrefs.SetInt("pst.size", size);
         PlayerPrefs.SetInt("pst.length", length);
         PlayerPrefs.SetInt("pst.notes", notes ? 1 : 0);
         PlayerPrefs.SetInt("pst.tips", tips ? 1 : 0);
+        PlayerPrefs.SetInt("pst.questions", questionCount);
         PlayerPrefs.Save();
         RefreshTexts();
     }

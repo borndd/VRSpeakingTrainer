@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 /// <summary>
 /// Voice analysis on the raw microphone signal (runs on the headset, no internet).
@@ -41,6 +42,16 @@ public class VoiceAnalyzer
     int speakingHops;
 
     public int Syllables { get; private set; }
+    readonly Queue<float> recentSyllables = new Queue<float>();   // times of syllables, for the live pace
+    float now;
+
+    /// <summary>Live pace: estimated words per minute over the last few seconds (0 until there is enough audio).</summary>
+    public float RecentWordsPerMinute(float window = 15f)
+    {
+        while (recentSyllables.Count > 0 && recentSyllables.Peek() < now - window) recentSyllables.Dequeue();
+        float span = Math.Min(window, now);
+        return span < 5f ? 0f : recentSyllables.Count / SyllablesPerWord / (span / 60f);
+    }
     public float VoicedSeconds => speakingHops * hop / (float)rate;
     public int PitchSamples => pitchCount;
 
@@ -90,6 +101,8 @@ public class VoiceAnalyzer
         pitchSum = pitchSqSum = levelSum = 0.0;
         pitchCount = speakingHops = Syllables = 0;
         hopCount = 0;
+        recentSyllables.Clear();
+        now = 0f;
     }
 
     /// <summary>
@@ -114,6 +127,7 @@ public class VoiceAnalyzer
         windowFill = Math.Min(window.Length, windowFill + n);
         hopCount++;
         float time = hopCount * n / (float)rate;
+        now = time;
 
         double sq = 0;
         for (int i = 0; i < n; i++) sq += samples[i] * samples[i];
@@ -139,6 +153,7 @@ public class VoiceAnalyzer
             {
                 Syllables++;
                 lastPeakTime = time;
+                recentSyllables.Enqueue(time);
             }
             valley = float.MaxValue;
         }

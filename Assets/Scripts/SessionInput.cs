@@ -51,7 +51,9 @@ public class SessionInput : MonoBehaviour
 
     void OnStart(InputAction.CallbackContext _)
     {
-        if (audience != null && audience.Current != AudienceManager.State.Listening) audience.StartSession();
+        // start only from the ready screen or after the results (not in the middle of the Q&A)
+        if (audience != null && (audience.Current == AudienceManager.State.Idle || audience.Current == AudienceManager.State.Applause))
+            audience.StartSession();
     }
 
     void OnEnd(InputAction.CallbackContext _)
