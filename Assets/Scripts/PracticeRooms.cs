@@ -197,6 +197,10 @@ public class PracticeRooms : MonoBehaviour
             k.t.gameObject.SetActive(room != Room.Campus);
             Vector3 local = KitSpot(room, k.pos);
             k.t.SetPositionAndRotation(spot + facing * local, facing * k.rot);
+            // a raised monitor would float on its floor stand: hide the stand there
+            bool raised = local.y > k.pos.y + 0.05f;
+            foreach (Transform child in k.t)
+                if (child.name == "Base" || child.name == "Stand") child.gameObject.SetActive(!raised);
         }
 
         // move the player: turn to face the room, then stand on the spot
@@ -225,7 +229,8 @@ public class PracticeRooms : MonoBehaviour
         {
             case Room.Interview:
                 // close and low, so you look over them at the interviewers behind the table
-                return new Vector3(side * 0.85f, hallSpot.y - 0.15f, 1.5f);   // visible at the bottom of your view
+                // raised into the empty space at the sides, fully visible, clear of the panel
+                return new Vector3(side * 1.0f, hallSpot.y + 0.4f, 1.5f);
             case Room.Classroom:
                 return new Vector3(side * 0.95f, hallSpot.y, 1.5f);
             default:
