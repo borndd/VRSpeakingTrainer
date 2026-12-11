@@ -10,6 +10,7 @@ using UnityEngine.InputSystem.XR;
 //   HOME      : what the app is + how it works in 3 steps + Start / Settings / Controls
 //   SETTINGS  : audience mood, audience size, talk length, notes board (saved between launches)
 //   CONTROLS  : controller buttons and two speaking tips
+//   PROGRESS  : chart of your last 10 talks, best score and trend (saved by SessionHistory)
 //   COUNTDOWN : 3-2-1 before the talk starts
 //   AFTER TALK: report - engagement graph over time, pace, voice, volume, eye contact + Practice again / Main menu
 //
@@ -30,7 +31,7 @@ public class StartMenu : MonoBehaviour
     [SerializeField] float distance = 1.6f;                      // metres in front of the speaker
     [SerializeField] Vector2 panelSize = new Vector2(1.3f, 0.82f);
 
-    enum Page { Hidden, Home, Settings, Help, Countdown, AfterTalk }
+    enum Page { Hidden, Home, Settings, Help, Countdown, AfterTalk, Progress }
 
     // look (same palette as StageMonitor)
     static readonly Color PanelColor = new Color(0.05f, 0.07f, 0.12f);
@@ -82,7 +83,16 @@ public class StartMenu : MonoBehaviour
 
     // report page
     TextMeshPro reportTitle, reportGrade, reportBadge, graphEndLabel, graphNote;
-    Transform graphRoot;
+    Transform graphRoot, progressRoot;
+    MenuButton listenButton;
+    GameObject playhead;
+    AudioSource replay;
+    AudioClip replayClip;
+    readonly GameObject[] progressBars = new GameObject[10];
+    readonly TextMeshPro[] progressValues = new TextMeshPro[10];
+    readonly TextMeshPro[] progressDates = new TextMeshPro[10];
+    readonly float[] progressHeights = new float[10];
+    TextMeshPro progressSummary;
     readonly float[] barHeights = new float[60];
     int barCount;
     bool sessionRecorded;
@@ -165,6 +175,9 @@ public class StartMenu : MonoBehaviour
         clickSound = gameObject.AddComponent<AudioSource>();
         clickSound.playOnAwake = false;
         clickSound.spatialBlend = 0f;
+        replay = gameObject.AddComponent<AudioSource>();
+        replay.playOnAwake = false;
+        replay.spatialBlend = 0f;
         _ = SoundBank.Click; _ = SoundBank.Tick; _ = SoundBank.Go; _ = SoundBank.Success;   // generate now, not on first click
 
         audience.StateChanged += OnSessionState;
@@ -218,8 +231,9 @@ public class StartMenu : MonoBehaviour
         }
         summaryText = Txt(home, "", new Vector2(0f, -h * 0.11f), new Vector2(w * 0.85f, h * 0.05f), TextAlignmentOptions.Center, Grey);
         AddButton(Page.Home, home, "Start practice", new Vector2(0f, -h * 0.22f), new Vector2(w * 0.42f, h * 0.11f), StartColor, () => SetPage(Page.Countdown));
-        AddButton(Page.Home, home, "Settings", new Vector2(-w * 0.12f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Settings));
-        AddButton(Page.Home, home, "Controls", new Vector2(w * 0.12f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Help));
+        AddButton(Page.Home, home, "Settings", new Vector2(-w * 0.23f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Settings));
+        AddButton(Page.Home, home, "Progress", new Vector2(0f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Progress));
+        AddButton(Page.Home, home, "Controls", new Vector2(w * 0.23f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Help));
         Txt(home, "by Diyorbek Ismoilov", new Vector2(w * 0.36f, -h * 0.455f), new Vector2(w * 0.25f, h * 0.035f), TextAlignmentOptions.Right, Grey);
 
         // SETTINGS
@@ -311,8 +325,27 @@ public class StartMenu : MonoBehaviour
             statValues[i] = Txt(after, "-", new Vector2(x, -h * 0.125f), new Vector2(sw * 0.9f, h * 0.08f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
             statLabels[i] = Txt(after, statNames[i], new Vector2(x, -h * 0.205f), new Vector2(sw * 0.9f, h * 0.04f), TextAlignmentOptions.Center, Grey);
         }
-        AddButton(Page.AfterTalk, after, "Practice again", new Vector2(-w * 0.135f, -h * 0.37f), new Vector2(w * 0.25f, h * 0.09f), StartColor, () => SetPage(Page.Countdown));
-        AddButton(Page.AfterTalk, after, "Main menu", new Vector2(w * 0.135f, -h * 0.37f), new Vector2(w * 0.25f, h * 0.09f), ButtonColor, () => SetPage(Page.Home));
+        AddButton(Page.AfterTalk, after, "Practice again", new Vector2(-w * 0.27f, -h * 0.37f), new Vector2(w * 0.24f, h * 0.09f), StartColor, () => SetPage(Page.Countdown));
+        listenButton = AddButton(Page.AfterTalk, after, "Listen", new Vector2(0f, -h * 0.37f), new Vector2(w * 0.24f, h * 0.09f), ButtonColor, ToggleReplay);
+        AddButton(Page.AfterTalk, after, "Main menu", new Vector2(w * 0.27f, -h * 0.37f), new Vector2(w * 0.24f, h * 0.09f), ButtonColor, () => SetPage(Page.Home));
+        playhead = Box("Playhead", graphRoot, Vector3.zero, new Vector3(0.004f, graphMax.y - graphMin.y + 0.02f, 0.001f), Mat(Color.white), false);
+        playhead.SetActive(false);
+
+        // PROGRESS
+        Transform prog = NewPage(Page.Progress);
+        Txt(prog, "Your progress", new Vector2(0f, h * 0.38f), new Vector2(w * 0.9f, h * 0.1f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        Txt(prog, "Average engagement of your last talks", new Vector2(0f, h * 0.29f), new Vector2(w * 0.8f, h * 0.045f), TextAlignmentOptions.Center, Grey);
+        Box("ProgressCard", prog, new Vector3(0f, h * 0.06f, ZCard), new Vector3(w * 0.9f, h * 0.38f, 0.004f), Mat(CardColor), false);
+        progressRoot = new GameObject("ProgressChart").transform;
+        progressRoot.SetParent(prog, false);
+        for (int i = 0; i < progressBars.Length; i++)
+        {
+            progressBars[i] = Box("Session" + i, progressRoot, Vector3.zero, Vector3.one * 0.01f, barColors[0], false);
+            progressValues[i] = Txt(progressRoot, "", Vector2.zero, new Vector2(w * 0.07f, h * 0.04f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            progressDates[i] = Txt(progressRoot, "", Vector2.zero, new Vector2(w * 0.075f, h * 0.035f), TextAlignmentOptions.Center, Grey);
+        }
+        progressSummary = Txt(prog, "", new Vector2(0f, -h * 0.20f), new Vector2(w * 0.85f, h * 0.06f), TextAlignmentOptions.Center, Color.white);
+        AddButton(Page.Progress, prog, "Back", new Vector2(0f, -h * 0.39f), new Vector2(w * 0.22f, h * 0.08f), ButtonColor, () => SetPage(Page.Home));
 
         // same font size for texts of the same kind (auto-size alone makes long labels smaller)
         var byHeight = new Dictionary<int, List<TextMeshPro>>();
@@ -417,14 +450,16 @@ public class StartMenu : MonoBehaviour
         keyIndex = -1;
         keyboardMode = false;
         hovered = null;
-        if (p == Page.Hidden) { laser.enabled = false; cursor.gameObject.SetActive(false); return; }
+        if (p == Page.Hidden) { StopReplay(); laser.enabled = false; cursor.gameObject.SetActive(false); return; }
 
         placeRaise = p == Page.AfterTalk ? 0.12f : 0f;
         if (wasHidden) { PlaceInFrontOfSpeaker(placeRaise); following = false; }
         popTimer = 0f;
         entranceTime = 0f;
         RefreshTexts();
+        if (p != Page.AfterTalk) StopReplay();
         if (p == Page.AfterTalk) { FillReport(); routine = StartCoroutine(RevealReport()); }
+        if (p == Page.Progress) FillProgress();
         if (p == Page.Countdown) routine = StartCoroutine(Countdown());
     }
 
@@ -466,7 +501,12 @@ public class StartMenu : MonoBehaviour
 
     void OnSessionState(AudienceManager.State s)
     {
-        if (s == AudienceManager.State.Listening) { sessionRecorded = false; SetPage(Page.Hidden); }   // also when A is pressed
+        if (s == AudienceManager.State.Listening)
+        {
+            sessionRecorded = false;
+            if (replayClip != null) { Destroy(replayClip); replayClip = null; }   // a new talk = a new recording
+            SetPage(Page.Hidden);
+        }   // also when A is pressed
         else if (s == AudienceManager.State.Applause) StartCoroutine(ShowAfterTalk());
     }
 
@@ -532,6 +572,17 @@ public class StartMenu : MonoBehaviour
             PlayerPrefs.SetInt("pst.sessions", sessions);
             if (newBest) PlayerPrefs.SetFloat("pst.best", avg);
             PlayerPrefs.Save();
+            if (a.SessionSeconds >= 10f)
+                SessionHistory.Add(new SessionHistory.Record
+                {
+                    ticks = DateTime.Now.Ticks,
+                    seconds = a.SessionSeconds,
+                    engagement = avg,
+                    eyeContact = a.Gaze.Score,
+                    wpm = a.WordsPerMinute,
+                    goodPauses = a.GoodPauses,
+                    longSilences = a.LongPauses,
+                });
             reportBadge.text = newBest && sessions > 1 ? "New personal best!" : $"Session {sessions}";
             reportBadge.color = newBest && sessions > 1 ? Yellow : Grey;
         }
@@ -578,6 +629,97 @@ public class StartMenu : MonoBehaviour
         var gz = a.Gaze;
         statValues[3].text = $"{Pct(gz.AudienceShare(GazeTracker.Zone.Left))} / {Pct(gz.AudienceShare(GazeTracker.Zone.Center))} / {Pct(gz.AudienceShare(GazeTracker.Zone.Right))}";
         statValues[3].color = Gauge(gz.Score);
+    }
+
+    // ---------- listen to your talk ----------
+
+    void ToggleReplay()
+    {
+        if (replay.isPlaying) { StopReplay(); return; }
+        if (replayClip == null && audience.Mic != null) replayClip = audience.Mic.CreateReplayClip();
+        if (replayClip == null) { listenButton.label.text = "No audio"; return; }
+        replay.clip = replayClip;
+        replay.Play();
+        listenButton.label.text = "Stop";
+        playhead.SetActive(true);
+    }
+
+    void StopReplay()
+    {
+        if (replay != null) replay.Stop();
+        if (listenButton != null) listenButton.label.text = "Listen";
+        if (playhead != null) playhead.SetActive(false);
+    }
+
+    // white line that walks along the engagement graph while the recording plays
+    void UpdatePlayhead()
+    {
+        if (playhead == null || !playhead.activeSelf) return;
+        if (!replay.isPlaying) { StopReplay(); return; }
+        float t = replayClip.length > 0f ? replay.time / replayClip.length : 0f;
+        playhead.transform.localPosition = new Vector3(Mathf.Lerp(graphMin.x, graphMax.x, t), (graphMin.y + graphMax.y) / 2f, ZCard - 0.008f);
+    }
+
+    // ---------- progress page ----------
+
+    void FillProgress()
+    {
+        var all = SessionHistory.All;
+        int n = Mathf.Min(progressBars.Length, all.Count), first = all.Count - n;
+        float w = panelSize.x, h = panelSize.y;
+        float left = -w * 0.40f, right = w * 0.40f, bottom = -h * 0.06f, top = h * 0.20f;
+        float slot = (right - left) / progressBars.Length;
+        for (int i = 0; i < progressBars.Length; i++)
+        {
+            bool show = i < n;
+            progressBars[i].SetActive(show);
+            progressValues[i].gameObject.SetActive(show);
+            progressDates[i].gameObject.SetActive(show);
+            if (!show) continue;
+            var r = all[first + i];
+            float x = left + slot * (i + 0.5f);
+            progressHeights[i] = Mathf.Max(0.005f, (top - bottom) * r.engagement);
+            progressBars[i].transform.localPosition = new Vector3(x, bottom, ZCard - 0.004f);
+            progressBars[i].transform.localScale = new Vector3(slot * 0.6f, 0.0001f, 0.002f);
+            progressBars[i].GetComponent<Renderer>().sharedMaterial = barColors[Mathf.RoundToInt(Mathf.Clamp01(r.engagement) * (barColors.Length - 1))];
+            progressValues[i].transform.localPosition = new Vector3(x, bottom + progressHeights[i] + h * 0.03f, ZText);
+            progressValues[i].text = Pct(r.engagement);
+            progressDates[i].transform.localPosition = new Vector3(x, bottom - h * 0.035f, ZText);
+            progressDates[i].text = new DateTime(r.ticks).ToString("dd MMM");
+        }
+
+        if (all.Count == 0) { progressSummary.text = "No talks yet. Finish a talk (10+ seconds) to see your progress here."; return; }
+        float best = 0f;
+        foreach (var r in all) best = Mathf.Max(best, r.engagement);
+        string trend = "";
+        if (all.Count >= 4)
+        {
+            // compare the newer half of the shown talks with the older half
+            int half = n / 2;
+            float older = 0f, newer = 0f;
+            for (int i = 0; i < half; i++) older += all[first + i].engagement;
+            for (int i = n - half; i < n; i++) newer += all[first + i].engagement;
+            float diff = (newer - older) / Mathf.Max(1, half) * 100f;
+            trend = diff >= 1f ? $"   ·   <color=#4DE68C>+{diff:0}% better lately</color>"
+                  : diff <= -1f ? $"   ·   <color=#FFCC40>{diff:0}% lately - keep practising</color>"
+                  : "   ·   steady";
+        }
+        progressSummary.text = $"Talks: {all.Count}   ·   Best: {Pct(best)}{trend}";
+    }
+
+    void AnimateProgressBars()
+    {
+        for (int i = 0; i < progressBars.Length; i++)
+        {
+            if (!progressBars[i].activeSelf) continue;
+            float k = EaseOut((entranceTime - 0.2f - i * 0.06f) / 0.4f);
+            float hgt = Mathf.Max(0.0001f, progressHeights[i] * k);
+            Transform b = progressBars[i].transform;
+            float bottom = -panelSize.y * 0.06f;
+            b.localPosition = new Vector3(b.localPosition.x, bottom + hgt / 2f, b.localPosition.z);
+            b.localScale = new Vector3(b.localScale.x, hgt, b.localScale.z);
+            progressValues[i].transform.localScale = Vector3.one * EaseOutBack((entranceTime - 0.5f - i * 0.06f) / 0.25f);
+        }
     }
 
     void SetReportTitle(float progress)
@@ -707,6 +849,9 @@ public class StartMenu : MonoBehaviour
         // countdown number punches in
         numberPop = Mathf.Min(1f, numberPop + Time.deltaTime / 0.3f);
         if (countdownText != null) countdownText.transform.localScale = Vector3.one * Mathf.Lerp(1.4f, 1f, EaseOut(numberPop));
+
+        if (page == Page.Progress) AnimateProgressBars();
+        if (page == Page.AfterTalk) UpdatePlayhead();
 
         FollowHead(Time.deltaTime);
         UpdatePointer();

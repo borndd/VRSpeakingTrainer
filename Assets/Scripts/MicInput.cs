@@ -17,6 +17,10 @@ public class MicInput : MonoBehaviour
     [SerializeField] int sampleWindow = 256;
     [SerializeField] int sampleRate = 16000;
 
+    [Header("Replay")]
+    [Tooltip("The talk is kept in memory (never saved to a file) so it can be played back on the report page")]
+    [SerializeField] float maxRecordMinutes = 5f;
+
     public float Level { get; private set; }
     public bool IsSpeaking { get; private set; }
     public bool HasDevice => clip != null;
@@ -26,6 +30,11 @@ public class MicInput : MonoBehaviour
     public float SpeakThreshold => speakThreshold;
 
     bool analyzing;
+
+    // recording of the current talk, at ~16 kHz
+    float[] recording;
+    int recordLength, recordDecimate = 1, recordRate;
+    public float RecordedSeconds => recordRate > 0 ? recordLength / (float)recordRate : 0f;
     int lastPos;
     float[] hopBuffer;
 
@@ -33,6 +42,7 @@ public class MicInput : MonoBehaviour
     public void BeginAnalysis()
     {
         analyzing = true;
+        recordLength = 0;
         Voice?.Reset();
         if (clip != null) lastPos = Microphone.GetPosition(device);
     }
@@ -90,9 +100,35 @@ public class MicInput : MonoBehaviour
         {
             clip.GetData(hopBuffer, lastPos);          // wraps around the looping clip by itself
             Voice.ProcessHop(hopBuffer, IsSpeaking, speakThreshold);
+            Record(hopBuffer);
             lastPos = (lastPos + hopBuffer.Length) % total;
             available -= hopBuffer.Length;
         }
+    }
+
+    void Record(float[] hop)
+    {
+        if (recording == null) return;
+        for (int i = 0; i + recordDecimate <= hop.Length && recordLength < recording.Length; i += recordDecimate)
+        {
+            float sum = 0f;
+            for (int k = 0; k < recordDecimate; k++) sum += hop[i + k];
+            recording[recordLength++] = sum / recordDecimate;
+        }
+    }
+
+    /// <summary>The last talk as an AudioClip (made louder if the mic was quiet), or null if too short.</summary>
+    public AudioClip CreateReplayClip()
+    {
+        if (recording == null || recordLength < recordRate) return null;
+        float peak = 1e-4f;
+        for (int i = 0; i < recordLength; i++) peak = Mathf.Max(peak, Mathf.Abs(recording[i]));
+        float gain = Mathf.Min(8f, 0.8f / peak);
+        var data = new float[recordLength];
+        for (int i = 0; i < recordLength; i++) data[i] = recording[i] * gain;
+        var replay = AudioClip.Create("Talk replay", recordLength, 1, recordRate, false);
+        replay.SetData(data, 0);
+        return replay;
     }
 
     void TryStartMic()
@@ -105,6 +141,9 @@ public class MicInput : MonoBehaviour
         clip = Microphone.Start(device, true, 10, sampleRate);
         Voice = new VoiceAnalyzer(clip.frequency);     // the real rate can differ from the requested one
         hopBuffer = new float[Voice.HopSize];
+        recordDecimate = Mathf.Max(1, clip.frequency / 16000);
+        recordRate = clip.frequency / recordDecimate;
+        recording = new float[Mathf.CeilToInt(maxRecordMinutes * 60f * recordRate)];
         lastPos = Microphone.GetPosition(device);
     }
 
