@@ -52,6 +52,11 @@ public class AudienceManager : MonoBehaviour
     public float CurrentSilence => silenceTimer;
     public float AverageEngagement => SessionSeconds > 0f ? engagementSum / SessionSeconds : Engagement;
 
+    // engagement once per second (for the graph on the report page) and when long silences happened
+    public List<float> Timeline { get; } = new List<float>();
+    public List<float> LongPauseTimes { get; } = new List<float>();
+    float sampleTimer;
+
     // talk length goal set in the start menu (0 = no limit). The stage monitor shows "1:23 / 5:00".
     public float TargetSeconds { get; set; }
 
@@ -133,6 +138,9 @@ public class AudienceManager : MonoBehaviour
         silenceTimer = speakTimer = 0f;
         SessionSeconds = engagementSum = 0f;
         GoodPauses = LongPauses = 0;
+        Timeline.Clear();
+        LongPauseTimes.Clear();
+        sampleTimer = 0f;
         wasSpeaking = longCounted = false;
 
         var visible = new List<Component>();
@@ -180,7 +188,7 @@ public class AudienceManager : MonoBehaviour
             if (silenceTimer > longPause)
             {
                 target -= longPauseDrop * dt;
-                if (!longCounted) { LongPauses++; longCounted = true; }
+                if (!longCounted) { LongPauses++; longCounted = true; LongPauseTimes.Add(SessionSeconds); }
             }
         }
 
@@ -195,6 +203,8 @@ public class AudienceManager : MonoBehaviour
         target = Mathf.Clamp(target, 1f - intensity, 1f);
         Engagement = Mathf.MoveTowards(Engagement, target, smoothing * dt);
         engagementSum += Engagement * dt;
+        sampleTimer += dt;
+        if (sampleTimer >= 1f) { sampleTimer -= 1f; Timeline.Add(Engagement); }
         wasSpeaking = speaking;
 
         TryMurmur(dt);

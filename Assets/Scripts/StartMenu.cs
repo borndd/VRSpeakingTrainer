@@ -10,7 +10,7 @@ using UnityEngine.InputSystem;
 //   SETTINGS  : audience mood, audience size, talk length, notes board (saved between launches)
 //   CONTROLS  : controller buttons and two speaking tips
 //   COUNTDOWN : 3-2-1 before the talk starts
-//   AFTER TALK: "Well done" + Practice again / Main menu (results stay on the stage monitor)
+//   AFTER TALK: report - engagement graph over time, pace, voice, volume, eye contact + Practice again / Main menu
 //
 // How to use it:
 //   Quest  : point the right controller at a button (laser + highlight), pull the trigger.
@@ -71,9 +71,18 @@ public class StartMenu : MonoBehaviour
     bool notes = true, keyboardMode, controllerSearched;
 
     Page page = Page.Hidden;
-    Transform panel, background, accentLine;
+    Transform panel;
     Shader shader;
     TextMeshPro summaryText, moodHelpText, countdownText;
+
+    // report page
+    TextMeshPro reportTitle, reportGrade, graphEndLabel, graphNote;
+    readonly TextMeshPro[] statValues = new TextMeshPro[4];
+    readonly TextMeshPro[] statLabels = new TextMeshPro[4];
+    readonly GameObject[] silenceMarks = new GameObject[12];
+    readonly GameObject[] bars = new GameObject[60];
+    readonly Material[] barColors = new Material[6];
+    Vector2 graphMin, graphMax;
     TeleprompterBoard prompter;
     MenuButton hovered;
     LineRenderer laser;
@@ -165,8 +174,8 @@ public class StartMenu : MonoBehaviour
         panel = new GameObject("Panel").transform;
         panel.SetParent(transform, false);
 
-        background = Box("Background", panel, Vector3.zero, new Vector3(w, h, 0.02f), Mat(PanelColor), false).transform;
-        accentLine = Box("AccentLine", panel, new Vector3(0f, h / 2f - 0.006f, -0.011f), new Vector3(w, 0.012f, 0.002f), Mat(Accent), false).transform;
+        Box("Background", panel, Vector3.zero, new Vector3(w, h, 0.02f), Mat(PanelColor), false);
+        Box("AccentLine", panel, new Vector3(0f, h / 2f - 0.006f, -0.011f), new Vector3(w, 0.012f, 0.002f), Mat(Accent), false);
 
         // HOME
         Transform home = NewPage(Page.Home);
@@ -232,13 +241,46 @@ public class StartMenu : MonoBehaviour
         Txt(cd, "Get ready", new Vector2(0f, h * 0.25f), new Vector2(w * 0.8f, h * 0.1f), TextAlignmentOptions.Center, Grey);
         countdownText = Txt(cd, "3", new Vector2(0f, -h * 0.02f), new Vector2(w * 0.5f, h * 0.4f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
 
-        // AFTER TALK
+        // AFTER TALK = report page (filled in FillReport)
         Transform after = NewPage(Page.AfterTalk);
-        // (a smaller panel: see PanelSizeFor)
-        Txt(after, "Well done!", new Vector2(0f, h * 0.12f), new Vector2(w * 0.5f, h * 0.11f), TextAlignmentOptions.Center, Yellow, FontStyles.Bold);
-        Txt(after, "Your results are on the stage monitor below.", new Vector2(0f, h * 0.035f), new Vector2(w * 0.55f, h * 0.045f), TextAlignmentOptions.Center, Grey);
-        AddButton(Page.AfterTalk, after, "Practice again", new Vector2(-w * 0.135f, -h * 0.1f), new Vector2(w * 0.25f, h * 0.1f), StartColor, () => SetPage(Page.Countdown));
-        AddButton(Page.AfterTalk, after, "Main menu", new Vector2(w * 0.135f, -h * 0.1f), new Vector2(w * 0.25f, h * 0.1f), ButtonColor, () => SetPage(Page.Home));
+        reportTitle = Txt(after, "Well done!", new Vector2(-w * 0.12f, h * 0.39f), new Vector2(w * 0.62f, h * 0.09f), TextAlignmentOptions.Left, Yellow, FontStyles.Bold);
+        reportGrade = Txt(after, "B", new Vector2(w * 0.36f, h * 0.37f), new Vector2(w * 0.14f, h * 0.15f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        Txt(after, "Audience engagement during your talk   (red lines = long silences)", new Vector2(-w * 0.12f, h * 0.30f), new Vector2(w * 0.62f, h * 0.045f), TextAlignmentOptions.Left, Grey);
+
+        graphMin = new Vector2(-w * 0.40f, h * 0.0f);
+        graphMax = new Vector2(w * 0.40f, h * 0.24f);
+        Box("GraphCard", after, new Vector3(0f, h * 0.12f, ZCard), new Vector3(w * 0.9f, h * 0.30f, 0.004f), Mat(CardColor), false);
+        Box("Graph50", after, new Vector3(0f, (graphMin.y + graphMax.y) / 2f, ZCard - 0.003f), new Vector3(graphMax.x - graphMin.x, 0.002f, 0.001f), Mat(new Color(0.25f, 0.29f, 0.38f)), false);
+        Txt(after, "100%", new Vector2(-w * 0.425f, graphMax.y), new Vector2(w * 0.05f, h * 0.03f), TextAlignmentOptions.Right, Grey);
+        Txt(after, "50%", new Vector2(-w * 0.425f, (graphMin.y + graphMax.y) / 2f), new Vector2(w * 0.05f, h * 0.03f), TextAlignmentOptions.Right, Grey);
+        Txt(after, "0:00", new Vector2(graphMin.x, graphMin.y - h * 0.02f), new Vector2(w * 0.08f, h * 0.03f), TextAlignmentOptions.Left, Grey);
+        graphEndLabel = Txt(after, "", new Vector2(graphMax.x - w * 0.04f, graphMin.y - h * 0.02f), new Vector2(w * 0.08f, h * 0.03f), TextAlignmentOptions.Right, Grey);
+        graphNote = Txt(after, "", new Vector2(0f, h * 0.12f), new Vector2(w * 0.6f, h * 0.06f), TextAlignmentOptions.Center, Grey);
+
+        // bar chart: up to 60 bars, each one an average of a slice of the talk
+        for (int i = 0; i < barColors.Length; i++) barColors[i] = Mat(Gauge(i / (barColors.Length - 1f)));
+        for (int i = 0; i < bars.Length; i++)
+        {
+            bars[i] = Box("Bar" + i, after, Vector3.zero, Vector3.one * 0.01f, barColors[0], false);
+            bars[i].SetActive(false);
+        }
+        for (int i = 0; i < silenceMarks.Length; i++)
+        {
+            silenceMarks[i] = Box("SilenceMark" + i, after, Vector3.zero, new Vector3(0.004f, graphMax.y - graphMin.y, 0.001f), Mat(new Color(0.95f, 0.3f, 0.3f)), false);
+            silenceMarks[i].SetActive(false);
+        }
+
+        string[] statNames = { "Pace", "Voice (pitch variety)", "Volume", "Eye contact  L / C / R" };
+        float sw = w * 0.205f;
+        for (int i = 0; i < 4; i++)
+        {
+            float x = -w * 0.3375f + i * w * 0.225f;
+            Box("Stat" + i, after, new Vector3(x, -h * 0.15f, ZCard), new Vector3(sw, h * 0.18f, 0.004f), Mat(CardColor), false);
+            statValues[i] = Txt(after, "-", new Vector2(x, -h * 0.125f), new Vector2(sw * 0.9f, h * 0.08f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+            statLabels[i] = Txt(after, statNames[i], new Vector2(x, -h * 0.205f), new Vector2(sw * 0.9f, h * 0.04f), TextAlignmentOptions.Center, Grey);
+        }
+        AddButton(Page.AfterTalk, after, "Practice again", new Vector2(-w * 0.135f, -h * 0.37f), new Vector2(w * 0.25f, h * 0.09f), StartColor, () => SetPage(Page.Countdown));
+        AddButton(Page.AfterTalk, after, "Main menu", new Vector2(w * 0.135f, -h * 0.37f), new Vector2(w * 0.25f, h * 0.09f), ButtonColor, () => SetPage(Page.Home));
 
         // same font size for texts of the same kind (auto-size alone makes long labels smaller)
         var byHeight = new Dictionary<int, List<TextMeshPro>>();
@@ -250,6 +292,7 @@ public class StartMenu : MonoBehaviour
         }
         foreach (var list in byHeight.Values) SameFontSize(list);
         SameFontSize(stepTextList);
+        SameFontSize(new List<TextMeshPro>(statLabels));
 
         panel.gameObject.SetActive(false);
     }
@@ -261,9 +304,6 @@ public class StartMenu : MonoBehaviour
         foreach (var t in texts) { t.ForceMeshUpdate(); min = Mathf.Min(min, t.fontSize); }
         foreach (var t in texts) { t.enableAutoSizing = false; t.fontSize = min; }
     }
-
-    // the after-talk page is small so it doesn't hide the hall and the results
-    Vector2 PanelSizeFor(Page p) => p == Page.AfterTalk ? new Vector2(panelSize.x * 0.62f, panelSize.y * 0.5f) : panelSize;
 
     Transform NewPage(Page p)
     {
@@ -338,14 +378,10 @@ public class StartMenu : MonoBehaviour
         hovered = null;
         if (p == Page.Hidden) { laser.enabled = false; cursor.gameObject.SetActive(false); return; }
 
-        Vector2 ps = PanelSizeFor(p);
-        background.localScale = new Vector3(ps.x, ps.y, 0.02f);
-        accentLine.localScale = new Vector3(ps.x, 0.012f, 0.002f);
-        accentLine.localPosition = new Vector3(0f, ps.y / 2f - 0.006f, -0.011f);
-
-        if (wasHidden) PlaceInFrontOfSpeaker(p == Page.AfterTalk ? 0.25f : 0f);
+        if (wasHidden) PlaceInFrontOfSpeaker(p == Page.AfterTalk ? 0.12f : 0f);
         popTimer = 0f;
         RefreshTexts();
+        if (p == Page.AfterTalk) FillReport();
         if (p == Page.Countdown) routine = StartCoroutine(Countdown());
     }
 
@@ -389,6 +425,79 @@ public class StartMenu : MonoBehaviour
         forward.Normalize();
         transform.position = cam.transform.position + forward * distance + Vector3.up * (raise - 0.05f);
         transform.rotation = Quaternion.LookRotation(forward);
+    }
+
+    // ---------- report page ----------
+
+    void FillReport()
+    {
+        var a = audience;
+        float avg = a.AverageEngagement;
+        string grade = avg >= 0.8f ? "A" : avg >= 0.65f ? "B" : avg >= 0.5f ? "C" : "D";
+        reportGrade.text = grade;
+        reportGrade.color = Gauge(avg);
+        reportTitle.text = $"Well done!  <size=60%><color=#9AA1B3>{Clock(a.SessionSeconds)} talk, {Mathf.RoundToInt(avg * 100f)}% engagement</color></size>";
+
+        // engagement graph
+        var points = a.Timeline;
+        bool enough = points.Count >= 3;
+        graphNote.text = enough ? "" : "Talk longer than a few seconds to see the graph.";
+        graphEndLabel.text = Clock(a.SessionSeconds);
+        int barCount = enough ? Mathf.Min(bars.Length, points.Count) : 0;
+        float slot = (graphMax.x - graphMin.x) / Mathf.Max(1, barCount);
+        for (int i = 0; i < bars.Length; i++)
+        {
+            bool show = i < barCount;
+            bars[i].SetActive(show);
+            if (!show) continue;
+            // average the seconds that fall into this bar
+            int from = i * points.Count / barCount, to = Mathf.Max(from + 1, (i + 1) * points.Count / barCount);
+            float sum = 0f;
+            for (int k = from; k < to; k++) sum += points[k];
+            float v = Mathf.Clamp(sum / (to - from), 0.02f, 1f);
+            float height = (graphMax.y - graphMin.y) * v;
+            bars[i].transform.localPosition = new Vector3(graphMin.x + slot * (i + 0.5f), graphMin.y + height / 2f, ZCard - 0.004f);
+            bars[i].transform.localScale = new Vector3(slot * 0.75f, height, 0.002f);
+            bars[i].GetComponent<Renderer>().sharedMaterial = barColors[Mathf.RoundToInt(v * (barColors.Length - 1))];   // red = bored, green = engaged
+        }
+        for (int i = 0; i < silenceMarks.Length; i++)
+        {
+            bool show = enough && i < a.LongPauseTimes.Count;
+            silenceMarks[i].SetActive(show);
+            if (show)
+            {
+                Vector3 p = GraphPoint(Mathf.Clamp01(a.LongPauseTimes[i] / Mathf.Max(1f, a.SessionSeconds)), 0f);
+                silenceMarks[i].transform.localPosition = new Vector3(p.x, (graphMin.y + graphMax.y) / 2f, ZCard - 0.006f);
+            }
+        }
+
+        // voice and eye contact
+        float wpm = a.WordsPerMinute;
+        Stat(0, wpm > 0f ? $"~{wpm:0} wpm" : "-", a.PaceLabel);
+        var voice = a.Voice;
+        Stat(1, voice != null && a.VarietyLabel != "-" ? $"{a.VarietyLabel} <size=60%>{voice.PitchVariety:0.0} st</size>" : "-", a.VarietyLabel);
+        Stat(2, a.VolumeLabel, a.VolumeLabel);
+        var gz = a.Gaze;
+        statValues[3].text = $"{Pct(gz.AudienceShare(GazeTracker.Zone.Left))} / {Pct(gz.AudienceShare(GazeTracker.Zone.Center))} / {Pct(gz.AudienceShare(GazeTracker.Zone.Right))}";
+        statValues[3].color = Gauge(gz.Score);
+    }
+
+    void Stat(int i, string value, string label)
+    {
+        statValues[i].text = value;
+        statValues[i].color = label == "Good" || label == "Lively" ? new Color(0.30f, 0.90f, 0.55f) : label == "-" ? Grey : Yellow;
+    }
+
+    Vector3 GraphPoint(float x01, float y01) => new Vector3(
+        Mathf.Lerp(graphMin.x, graphMax.x, x01), Mathf.Lerp(graphMin.y, graphMax.y, Mathf.Clamp01(y01)), ZText + 0.004f);
+
+    static string Pct(float v) => $"{Mathf.RoundToInt(v * 100f)}%";
+    static string Clock(float s) => $"{(int)(s / 60f)}:{(int)s % 60:00}";
+
+    static Color Gauge(float v)
+    {
+        Color red = new Color(0.95f, 0.30f, 0.30f), green = new Color(0.30f, 0.90f, 0.55f);
+        return v < 0.5f ? Color.Lerp(red, Yellow, v * 2f) : Color.Lerp(Yellow, green, (v - 0.5f) * 2f);
     }
 
     // ---------- settings ----------
