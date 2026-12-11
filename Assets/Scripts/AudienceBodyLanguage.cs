@@ -89,7 +89,7 @@ public class AudienceBodyLanguage : MonoBehaviour
 
         // lean: forward when interested, back when bored (only while someone is speaking)
         float e = member.Engagement01;
-        float targetLean = !listening || busy ? 0f : member.IsBored ? -0.6f : Mathf.Clamp01((e - 0.55f) / 0.45f);
+        float targetLean = !listening || busy ? 0f : member.IsBored ? -0.25f : Mathf.Clamp01((e - 0.55f) / 0.45f);
         lean = Mathf.MoveTowards(lean, targetLean, dt * 0.8f);
         raise = Mathf.MoveTowards(raise, raiseHand ? 1f : 0f, dt * 2.5f);
 
