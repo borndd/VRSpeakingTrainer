@@ -118,7 +118,7 @@ public class StartMenu : MonoBehaviour
     TextMeshPro mapSummary;
     readonly float[] barHeights = new float[60];
     int barCount;
-    bool sessionRecorded;
+    bool sessionRecorded, celebrate;
 
     // animation state
     readonly Dictionary<Page, List<Transform>> pageItems = new Dictionary<Page, List<Transform>>();
@@ -642,6 +642,7 @@ public class StartMenu : MonoBehaviour
         float avg = a.AverageEngagement;
         string grade = avg >= 0.8f ? "A" : avg >= 0.65f ? "B" : avg >= 0.5f ? "C" : "D";
         reportGrade.text = grade;
+        celebrate = false;
         reportGrade.color = Gauge(avg);
         SetReportTitle(0f);
 
@@ -649,6 +650,7 @@ public class StartMenu : MonoBehaviour
         if (!sessionRecorded)
         {
             sessionRecorded = true;
+            celebrate = grade == "A";            // only the first time the report opens, not when coming back from the map
             int sessions = PlayerPrefs.GetInt("pst.sessions", 0) + 1;
             float best = PlayerPrefs.GetFloat("pst.best", 0f);
             bool newBest = a.SessionSeconds >= 20f && avg > best;
@@ -668,6 +670,7 @@ public class StartMenu : MonoBehaviour
                 });
             reportBadge.text = newBest && sessions > 1 ? "New personal best!" : $"Session {sessions}";
             reportBadge.color = newBest && sessions > 1 ? Yellow : Grey;
+            if (newBest && sessions > 1) celebrate = true;
 
             var fresh = Achievements.Check(new Achievements.Talk
             {
@@ -687,6 +690,7 @@ public class StartMenu : MonoBehaviour
             {
                 reportBadge.text = "Badge: " + fresh[0].title + (fresh.Count > 1 ? $" +{fresh.Count - 1}" : "");
                 reportBadge.color = Yellow;
+                celebrate = true;
             }
         }
 
@@ -965,7 +969,13 @@ public class StartMenu : MonoBehaviour
             for (int i = 0; i < statValues.Length; i++)
                 statValues[i].transform.localScale = Vector3.one * EaseOutBack(Mathf.Clamp01((t - 1.1f - i * 0.12f) / 0.3f));
             float g = Mathf.Clamp01((t - 1.7f) / 0.22f);
-            if (g > 0f && !stamped) { stamped = true; Play(SoundBank.Success, 0.8f); Buzz(0.35f, 0.07f); }
+            if (g > 0f && !stamped)
+            {
+                stamped = true;
+                Play(SoundBank.Success, 0.8f);
+                Buzz(0.35f, 0.07f);
+                if (celebrate) { AudienceFX.Celebrate(); celebrate = false; }   // confetti for A / best / new badge
+            }
             reportGrade.transform.localScale = Vector3.one * (g <= 0f ? 0f : Mathf.Lerp(2.2f, 1f, EaseOut(g)));
             reportBadge.transform.localScale = Vector3.one * EaseOutBack(Mathf.Clamp01((t - 2.0f) / 0.3f));
             yield return null;
