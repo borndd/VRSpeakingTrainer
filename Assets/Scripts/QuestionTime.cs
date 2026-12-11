@@ -105,6 +105,8 @@ public class QuestionTime : MonoBehaviour
         {
             Component asker = PickAsker();
             GameObject bubble = asker != null ? MakeBubble(asker) : null;
+            var hand = asker != null ? asker.GetComponent<AudienceBodyLanguage>() : null;
+            if (hand != null) hand.RaiseHand(true);                    // a real raised arm
             if (asker is IAudienceMember member) member.Murmur();     // the person "asks"
             yield return new WaitForSeconds(1.0f);
 
@@ -137,6 +139,7 @@ public class QuestionTime : MonoBehaviour
             }
             Destroy(card);
             if (bubble != null) Destroy(bubble);
+            if (hand != null) hand.RaiseHand(false);
             if (audience.Current != AudienceManager.State.Questions) yield break;
             yield return new WaitForSeconds(0.6f);
         }
