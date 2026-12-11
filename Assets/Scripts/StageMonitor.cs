@@ -118,13 +118,15 @@ public class StageMonitor : MonoBehaviour
         bool results = state == AudienceManager.State.Applause;
         liveGroup.SetActive(!results);
         resultGroup.SetActive(results);
-        timer.text = FormatTime(audience.SessionSeconds);
+        float goal = audience.TargetSeconds;
+        timer.text = goal > 0f ? $"{FormatTime(audience.SessionSeconds)} <size=60%><color=#9AA1B3>/ {FormatTime(goal)}</color></size>"
+                               : FormatTime(audience.SessionSeconds);
 
         if (state == AudienceManager.State.Idle)
         {
             header.text = "READY"; header.color = Accent;
             timer.color = Grey;
-            engagement.text = "Press A (F1) to start"; engagement.color = Color.white;
+            engagement.text = "Choose Start in the menu"; engagement.color = Color.white;
             SetBar(0f);
             footer.text = $"Comfort: {audience.IntensityLabel}   X (F3) to change";
         }
@@ -132,7 +134,7 @@ public class StageMonitor : MonoBehaviour
         {
             float e = audience.Engagement;
             header.text = "<color=#F24D4D>●</color> LIVE"; header.color = Color.white;
-            timer.color = Color.white;
+            timer.color = TimeColor(audience.SessionSeconds, goal, Color.white);
             engagement.text = $"Engagement {Mathf.RoundToInt(e * 100f)}%";
             engagement.color = Gauge(e);
             SetBar(e);
@@ -144,6 +146,7 @@ public class StageMonitor : MonoBehaviour
             header.text = "RESULTS"; header.color = Yellow;
             timer.color = Grey;
             cardValues[0].text = FormatTime(audience.SessionSeconds);
+            cardValues[0].color = TimeColor(audience.SessionSeconds, goal, Color.white);
             cardValues[1].text = $"{Mathf.RoundToInt(avg * 100f)}%";
             cardValues[1].color = Gauge(avg);
             cardValues[2].text = audience.GoodPauses.ToString();
@@ -172,6 +175,9 @@ public class StageMonitor : MonoBehaviour
     string Tip(float avg)
     {
         float minutes = Mathf.Max(audience.SessionSeconds / 60f, 0.5f);
+        float goal = audience.TargetSeconds;
+        if (goal > 0f && audience.SessionSeconds > goal + 15f) return $"Tip: you went over your {FormatTime(goal)} goal. Cut one point.";
+        if (goal > 0f && audience.SessionSeconds < goal * 0.6f) return "Tip: the talk was short for your goal. Add an example.";
         if (audience.LongPauses > 2) return "Tip: avoid long silences. Keep a note ready for the next point.";
         if (audience.GoodPauses / minutes < 2f) return "Tip: use more short pauses (1-2 s) after key points.";
         if (avg < 0.6f) return "Tip: vary your pace and pause between ideas.";
@@ -185,6 +191,14 @@ public class StageMonitor : MonoBehaviour
         Vector3 p = barFill.localPosition;
         barFill.localPosition = new Vector3(-barWidth / 2f + barWidth * value / 2f, p.y, p.z);
         fillMat.SetColor("_BaseColor", Gauge(value));
+    }
+
+    // talk length vs. goal: normal -> yellow in the last 30 s -> red when over time
+    static Color TimeColor(float t, float goal, Color normal)
+    {
+        if (goal <= 0f) return normal;
+        if (t > goal) return Red;
+        return t > goal - 30f ? Yellow : normal;
     }
 
     static Color Gauge(float v) => v < 0.5f ? Color.Lerp(Red, Yellow, v * 2f) : Color.Lerp(Yellow, Green, (v - 0.5f) * 2f);

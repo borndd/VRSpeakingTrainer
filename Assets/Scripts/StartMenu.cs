@@ -1,0 +1,573 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+// Floating menu panel in front of the speaker. Pages:
+//   HOME      : what the app is + how it works in 3 steps + Start / Settings / Controls
+//   SETTINGS  : audience mood, audience size, talk length, notes board (saved between launches)
+//   CONTROLS  : controller buttons and two speaking tips
+//   COUNTDOWN : 3-2-1 before the talk starts
+//   AFTER TALK: "Well done" + Practice again / Main menu (results stay on the stage monitor)
+//
+// How to use it:
+//   Quest  : point the right controller at a button (laser + highlight), pull the trigger.
+//   Editor : click with the mouse, or Up / Down arrows + Enter.
+//   A / B / X still work as shortcuts (SessionInput).
+//
+// Setup: none. If the scene has an AudienceManager, this menu creates itself when Play starts
+// (see AutoCreate). Everything is built from code like StageMonitor, so no prefabs are needed.
+public class StartMenu : MonoBehaviour
+{
+    [SerializeField] AudienceManager audience;
+    [SerializeField] float distance = 1.6f;                      // metres in front of the speaker
+    [SerializeField] Vector2 panelSize = new Vector2(1.3f, 0.82f);
+
+    enum Page { Hidden, Home, Settings, Help, Countdown, AfterTalk }
+
+    // look (same palette as StageMonitor)
+    static readonly Color PanelColor = new Color(0.05f, 0.07f, 0.12f);
+    static readonly Color CardColor = new Color(0.10f, 0.13f, 0.20f);
+    static readonly Color ButtonColor = new Color(0.16f, 0.20f, 0.29f);
+    static readonly Color Accent = new Color(0.45f, 0.75f, 1f);
+    static readonly Color StartColor = new Color(0.25f, 0.75f, 0.50f);
+    static readonly Color Grey = new Color(0.60f, 0.63f, 0.70f);
+    static readonly Color Yellow = new Color(1f, 0.80f, 0.25f);
+
+    // setting options
+    static readonly string[] SizeNames = { "Small", "Medium", "Full" };
+    static readonly float[] SizeValues = { 0.35f, 0.65f, 1f };
+    static readonly string[] LengthNames = { "Free", "2 min", "5 min", "10 min" };
+    static readonly float[] LengthValues = { 0f, 120f, 300f, 600f };
+    static readonly string[] MoodHelp =
+    {
+        "Friendly: the audience never gets very bored. Best for your first tries.",
+        "Normal: a realistic audience. Good and bad pacing both show.",
+        "Strict: a tough crowd. Long silences and rushing are punished fast.",
+    };
+
+    // z offsets in front of the panel (negative z faces the speaker)
+    const float ZCard = -0.012f, ZButton = -0.02f, ZText = -0.034f;
+
+    class MenuButton
+    {
+        public Page page;
+        public Transform root;
+        public Material mat;
+        public TextMeshPro label;
+        public Color baseColor;
+        public Action onClick;
+        public Func<bool> isSelected;   // for option buttons (Friendly / Normal / Strict ...)
+        public float hover;             // 0..1, animated
+    }
+
+    readonly List<MenuButton> buttons = new List<MenuButton>();
+    readonly Dictionary<Collider, MenuButton> byCollider = new Dictionary<Collider, MenuButton>();
+    readonly Dictionary<Page, GameObject> pages = new Dictionary<Page, GameObject>();
+
+    int comfort = 1, size = 2, length, keyIndex = -1;
+    bool notes = true, keyboardMode, controllerSearched;
+
+    Page page = Page.Hidden;
+    Transform panel;
+    Shader shader;
+    TextMeshPro summaryText, moodHelpText, countdownText;
+    TeleprompterBoard prompter;
+    MenuButton hovered;
+    LineRenderer laser;
+    Transform cursor, rightController;
+    AudioSource clickSound;
+    Coroutine routine;
+    float popTimer = 1f;
+
+    InputAction select, upKey, downKey, enterKey, handPos, handRot;
+
+    // ---------- automatic setup ----------
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void AutoCreate()
+    {
+        if (FindFirstObjectByType<StartMenu>() != null) return;
+        var manager = FindFirstObjectByType<AudienceManager>();
+        if (manager == null) return;
+        new GameObject("Start Menu").AddComponent<StartMenu>().audience = manager;
+    }
+
+    void Awake()
+    {
+        select = new InputAction("MenuSelect", InputActionType.Button);
+        select.AddBinding("<XRController>{RightHand}/triggerPressed");
+        select.AddBinding("<Mouse>/leftButton");
+        upKey = new InputAction("MenuUp", InputActionType.Button, "<Keyboard>/upArrow");
+        downKey = new InputAction("MenuDown", InputActionType.Button, "<Keyboard>/downArrow");
+        enterKey = new InputAction("MenuEnter", InputActionType.Button, "<Keyboard>/enter");
+        // fallback controller pose if no "Right Controller" object is found in the XR rig
+        handPos = new InputAction("MenuHandPos", InputActionType.Value, "<XRController>{RightHand}/devicePosition");
+        handRot = new InputAction("MenuHandRot", InputActionType.Value, "<XRController>{RightHand}/deviceRotation");
+
+        select.performed += _ => { if (hovered != null) Press(hovered); };
+        upKey.performed += _ => MoveKey(-1);
+        downKey.performed += _ => MoveKey(+1);
+        enterKey.performed += _ => { var list = PageButtons(); if (keyIndex >= 0 && keyIndex < list.Count) Press(list[keyIndex]); };
+    }
+
+    void OnEnable()
+    {
+        select.Enable(); upKey.Enable(); downKey.Enable(); enterKey.Enable(); handPos.Enable(); handRot.Enable();
+    }
+
+    void OnDisable()
+    {
+        select.Disable(); upKey.Disable(); downKey.Disable(); enterKey.Disable(); handPos.Disable(); handRot.Disable();
+    }
+
+    void Start()
+    {
+        if (audience == null) audience = FindFirstObjectByType<AudienceManager>();
+        if (audience == null) { enabled = false; return; }
+        prompter = FindFirstObjectByType<TeleprompterBoard>(FindObjectsInactive.Include);
+
+        shader = Shader.Find("Universal Render Pipeline/Unlit");
+        if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
+
+        LoadSettings();
+        BuildPanel();
+        BuildLaser();
+        clickSound = gameObject.AddComponent<AudioSource>();
+        clickSound.playOnAwake = false;
+        clickSound.spatialBlend = 0f;
+        clickSound.clip = MakeClickClip();
+
+        audience.StateChanged += OnSessionState;
+        StartCoroutine(ShowFirstTime());
+    }
+
+    void OnDestroy()
+    {
+        if (audience != null) audience.StateChanged -= OnSessionState;
+    }
+
+    // wait a moment so the headset has a real head position before placing the panel
+    IEnumerator ShowFirstTime()
+    {
+        yield return new WaitForSeconds(0.6f);
+        ApplySettings();                 // audience members have registered by now
+        SetPage(Page.Home);
+    }
+
+    // ---------- building the panel ----------
+
+    void BuildPanel()
+    {
+        float w = panelSize.x, h = panelSize.y;
+        panel = new GameObject("Panel").transform;
+        panel.SetParent(transform, false);
+
+        Box("Background", panel, Vector3.zero, new Vector3(w, h, 0.02f), Mat(PanelColor), false);
+        Box("AccentLine", panel, new Vector3(0f, h / 2f - 0.006f, -0.011f), new Vector3(w, 0.012f, 0.002f), Mat(Accent), false);
+
+        // HOME
+        Transform home = NewPage(Page.Home);
+        Txt(home, "Public Speak Trainer", new Vector2(0f, h * 0.38f), new Vector2(w * 0.9f, h * 0.11f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        Txt(home, "Practise your talk in front of a virtual audience that reacts to how you speak.",
+            new Vector2(0f, h * 0.27f), new Vector2(w * 0.85f, h * 0.07f), TextAlignmentOptions.Center, Grey);
+        string[] stepTitles = { "1  Speak", "2  Watch", "3  Improve" };
+        string[] stepTexts =
+        {
+            "The app listens to your voice, your pauses and your pace.",
+            "Short pauses keep people interested. Long silences bore them.",
+            "After the talk you get a grade, your numbers and one tip.",
+        };
+        float cardW = w * 0.29f;
+        for (int i = 0; i < 3; i++)
+        {
+            float x = (i - 1) * (cardW + w * 0.025f);
+            Box("Step" + i, home, new Vector3(x, h * 0.07f, ZCard), new Vector3(cardW, h * 0.25f, 0.004f), Mat(CardColor), false);
+            Txt(home, stepTitles[i], new Vector2(x, h * 0.15f), new Vector2(cardW * 0.88f, h * 0.06f), TextAlignmentOptions.Center, Accent, FontStyles.Bold);
+            Txt(home, stepTexts[i], new Vector2(x, h * 0.04f), new Vector2(cardW * 0.86f, h * 0.12f), TextAlignmentOptions.Center, Color.white);
+        }
+        summaryText = Txt(home, "", new Vector2(0f, -h * 0.11f), new Vector2(w * 0.85f, h * 0.05f), TextAlignmentOptions.Center, Grey);
+        AddButton(Page.Home, home, "Start practice", new Vector2(0f, -h * 0.22f), new Vector2(w * 0.42f, h * 0.11f), StartColor, () => SetPage(Page.Countdown));
+        AddButton(Page.Home, home, "Settings", new Vector2(-w * 0.12f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Settings));
+        AddButton(Page.Home, home, "Controls", new Vector2(w * 0.12f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Help));
+        Txt(home, "by Diyorbek Ismoilov", new Vector2(w * 0.36f, -h * 0.455f), new Vector2(w * 0.25f, h * 0.035f), TextAlignmentOptions.Right, Grey);
+
+        // SETTINGS
+        Transform set = NewPage(Page.Settings);
+        Txt(set, "Settings", new Vector2(0f, h * 0.38f), new Vector2(w * 0.9f, h * 0.1f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        OptionRow(set, "Audience mood", h * 0.23f, AudienceManager.IntensityNames, () => comfort, v => comfort = v);
+        moodHelpText = Txt(set, "", new Vector2(w * 0.1f, h * 0.14f), new Vector2(w * 0.72f, h * 0.05f), TextAlignmentOptions.Left, Grey);
+        OptionRow(set, "Audience size", h * 0.04f, SizeNames, () => size, v => size = v);
+        OptionRow(set, "Talk length", -h * 0.10f, LengthNames, () => length, v => length = v);
+        OptionRow(set, "Notes board", -h * 0.24f, new[] { "On", "Off" }, () => notes ? 0 : 1, v => notes = v == 0);
+        AddButton(Page.Settings, set, "Back", new Vector2(0f, -h * 0.39f), new Vector2(w * 0.22f, h * 0.08f), ButtonColor, () => SetPage(Page.Home));
+
+        // CONTROLS
+        Transform help = NewPage(Page.Help);
+        Txt(help, "Controls", new Vector2(0f, h * 0.38f), new Vector2(w * 0.9f, h * 0.1f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        string[,] rows =
+        {
+            { "Trigger", "press a menu button" },
+            { "A", "start the talk" },
+            { "B", "finish the talk and see results" },
+            { "X", "change audience mood" },
+            { "Right stick", "next / previous note on the notes board" },
+        };
+        for (int i = 0; i < rows.GetLength(0); i++)
+        {
+            float y = h * (0.24f - i * 0.085f);
+            Box("Key" + i, help, new Vector3(-w * 0.28f, y, ZCard), new Vector3(w * 0.18f, h * 0.065f, 0.004f), Mat(CardColor), false);
+            Txt(help, rows[i, 0], new Vector2(-w * 0.28f, y), new Vector2(w * 0.16f, h * 0.05f), TextAlignmentOptions.Center, Accent, FontStyles.Bold);
+            Txt(help, rows[i, 1], new Vector2(w * 0.12f, y), new Vector2(w * 0.55f, h * 0.05f), TextAlignmentOptions.Left, Color.white);
+        }
+        Txt(help, "Tip: pause 1-2 seconds after each key point. Silences longer than 4 seconds lose the audience.",
+            new Vector2(0f, -h * 0.24f), new Vector2(w * 0.82f, h * 0.08f), TextAlignmentOptions.Center, Yellow);
+        AddButton(Page.Help, help, "Back", new Vector2(0f, -h * 0.39f), new Vector2(w * 0.22f, h * 0.08f), ButtonColor, () => SetPage(Page.Home));
+
+        // COUNTDOWN
+        Transform cd = NewPage(Page.Countdown);
+        Txt(cd, "Get ready", new Vector2(0f, h * 0.25f), new Vector2(w * 0.8f, h * 0.1f), TextAlignmentOptions.Center, Grey);
+        countdownText = Txt(cd, "3", new Vector2(0f, -h * 0.02f), new Vector2(w * 0.5f, h * 0.4f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+
+        // AFTER TALK
+        Transform after = NewPage(Page.AfterTalk);
+        Txt(after, "Well done!", new Vector2(0f, h * 0.27f), new Vector2(w * 0.8f, h * 0.14f), TextAlignmentOptions.Center, Yellow, FontStyles.Bold);
+        Txt(after, "Your results are on the stage monitor below.", new Vector2(0f, h * 0.10f), new Vector2(w * 0.8f, h * 0.07f), TextAlignmentOptions.Center, Grey);
+        AddButton(Page.AfterTalk, after, "Practice again", new Vector2(-w * 0.17f, -h * 0.12f), new Vector2(w * 0.3f, h * 0.12f), StartColor, () => SetPage(Page.Countdown));
+        AddButton(Page.AfterTalk, after, "Main menu", new Vector2(w * 0.17f, -h * 0.12f), new Vector2(w * 0.3f, h * 0.12f), ButtonColor, () => SetPage(Page.Home));
+
+        panel.gameObject.SetActive(false);
+    }
+
+    Transform NewPage(Page p)
+    {
+        var go = new GameObject(p.ToString());
+        go.transform.SetParent(panel, false);
+        pages[p] = go;
+        return go.transform;
+    }
+
+    // a label on the left and one button per option on the right; the chosen one is highlighted
+    void OptionRow(Transform parent, string title, float y, string[] options, Func<int> get, Action<int> set)
+    {
+        float w = panelSize.x, h = panelSize.y;
+        Txt(parent, title, new Vector2(-w * 0.31f, y), new Vector2(w * 0.28f, h * 0.06f), TextAlignmentOptions.Left, Color.white);
+        float areaW = w * 0.58f, gap = w * 0.015f;
+        float bw = (areaW - gap * (options.Length - 1)) / options.Length;
+        for (int i = 0; i < options.Length; i++)
+        {
+            int index = i;
+            float x = -w * 0.13f + bw / 2f + i * (bw + gap);
+            var b = AddButton(Page.Settings, parent, options[i], new Vector2(x, y), new Vector2(bw, h * 0.08f), ButtonColor, () =>
+            {
+                set(index);
+                ApplySettings();
+            });
+            b.isSelected = () => get() == index;
+        }
+    }
+
+    MenuButton AddButton(Page p, Transform parent, string text, Vector2 pos, Vector2 size, Color color, Action onClick)
+    {
+        var mat = Mat(color);
+        GameObject go = Box("Button " + text, parent, new Vector3(pos.x, pos.y, ZButton), new Vector3(size.x, size.y, 0.02f), mat, true);
+        var label = Txt(go.transform.parent, text, pos, size * 0.8f, TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        label.transform.SetParent(go.transform, true);   // label moves and scales with its button
+        var b = new MenuButton { page = p, root = go.transform, mat = mat, label = label, baseColor = color, onClick = onClick };
+        buttons.Add(b);
+        byCollider[go.GetComponent<Collider>()] = b;
+        return b;
+    }
+
+    void BuildLaser()
+    {
+        laser = new GameObject("Menu Laser").AddComponent<LineRenderer>();
+        laser.transform.SetParent(transform, false);
+        laser.positionCount = 2;
+        laser.widthMultiplier = 0.004f;
+        laser.material = Mat(Accent);
+        laser.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        laser.enabled = false;
+
+        cursor = GameObject.CreatePrimitive(PrimitiveType.Sphere).transform;
+        cursor.name = "Menu Cursor";
+        Destroy(cursor.GetComponent<Collider>());
+        cursor.SetParent(transform, false);
+        cursor.localScale = Vector3.one * 0.018f;
+        cursor.GetComponent<Renderer>().sharedMaterial = Mat(Color.white);
+        cursor.gameObject.SetActive(false);
+    }
+
+    // ---------- pages and flow ----------
+
+    void SetPage(Page p)
+    {
+        if (routine != null) { StopCoroutine(routine); routine = null; }
+        bool wasHidden = page == Page.Hidden;
+        page = p;
+        foreach (var kv in pages) kv.Value.SetActive(kv.Key == p);
+        panel.gameObject.SetActive(p != Page.Hidden);
+        keyIndex = -1;
+        keyboardMode = false;
+        hovered = null;
+        if (p == Page.Hidden) { laser.enabled = false; cursor.gameObject.SetActive(false); return; }
+
+        if (wasHidden) PlaceInFrontOfSpeaker(p == Page.AfterTalk ? 0.25f : 0f);
+        popTimer = 0f;
+        RefreshTexts();
+        if (p == Page.Countdown) routine = StartCoroutine(Countdown());
+    }
+
+    IEnumerator Countdown()
+    {
+        ApplySettings();
+        for (int n = 3; n >= 1; n--)
+        {
+            countdownText.text = n.ToString();
+            countdownText.color = Color.white;
+            popTimer = 0f;
+            yield return new WaitForSeconds(1f);
+        }
+        countdownText.text = "Go!";
+        countdownText.color = StartColor;
+        yield return new WaitForSeconds(0.4f);
+        routine = null;
+        if (audience.Current != AudienceManager.State.Listening) audience.StartSession(); // hides the menu via OnSessionState
+    }
+
+    void OnSessionState(AudienceManager.State s)
+    {
+        if (s == AudienceManager.State.Listening) SetPage(Page.Hidden);       // also when A is pressed
+        else if (s == AudienceManager.State.Applause) StartCoroutine(ShowAfterTalk());
+    }
+
+    IEnumerator ShowAfterTalk()
+    {
+        yield return new WaitForSeconds(3f);    // let the applause and results land first
+        if (audience.Current == AudienceManager.State.Applause && page == Page.Hidden) SetPage(Page.AfterTalk);
+    }
+
+    // put the panel at eye height in front of the speaker, turned to face them
+    void PlaceInFrontOfSpeaker(float raise)
+    {
+        Camera cam = Camera.main;
+        if (cam == null) return;
+        Vector3 forward = cam.transform.forward;
+        forward.y = 0f;
+        if (forward.sqrMagnitude < 0.01f) forward = Vector3.forward;
+        forward.Normalize();
+        transform.position = cam.transform.position + forward * distance + Vector3.up * (raise - 0.05f);
+        transform.rotation = Quaternion.LookRotation(forward);
+    }
+
+    // ---------- settings ----------
+
+    void LoadSettings()
+    {
+        comfort = PlayerPrefs.GetInt("pst.comfort", audience.IntensityIndex);
+        size = PlayerPrefs.GetInt("pst.size", 2);
+        length = PlayerPrefs.GetInt("pst.length", 0);
+        notes = PlayerPrefs.GetInt("pst.notes", 1) == 1;
+    }
+
+    void ApplySettings()
+    {
+        audience.SetIntensityIndex(comfort);
+        audience.SetAudienceSize(SizeValues[size]);
+        audience.TargetSeconds = LengthValues[length];
+        if (prompter != null) prompter.gameObject.SetActive(notes);
+
+        PlayerPrefs.SetInt("pst.comfort", comfort);
+        PlayerPrefs.SetInt("pst.size", size);
+        PlayerPrefs.SetInt("pst.length", length);
+        PlayerPrefs.SetInt("pst.notes", notes ? 1 : 0);
+        PlayerPrefs.Save();
+        RefreshTexts();
+    }
+
+    void RefreshTexts()
+    {
+        comfort = audience.IntensityIndex;   // X button may have changed it during the talk
+        if (summaryText != null)
+            summaryText.text = $"Mood: {AudienceManager.IntensityNames[comfort]}   ·   Audience: {SizeNames[size]}   ·   Length: {LengthNames[length]}";
+        if (moodHelpText != null) moodHelpText.text = MoodHelp[comfort];
+    }
+
+    // ---------- pointing and clicking ----------
+
+    void Update()
+    {
+        if (panel == null || page == Page.Hidden) return;
+
+        // little "pop" when a page appears
+        popTimer = Mathf.Min(1f, popTimer + Time.deltaTime / 0.25f);
+        float ease = 1f - Mathf.Pow(1f - popTimer, 3f);
+        panel.localScale = Vector3.one * Mathf.Lerp(0.92f, 1f, ease);
+
+        UpdatePointer();
+
+        foreach (var b in buttons)
+        {
+            if (b.page != page) continue;
+            bool isHover = b == hovered;
+            b.hover = Mathf.MoveTowards(b.hover, isHover ? 1f : 0f, Time.deltaTime * 8f);
+            bool selected = b.isSelected != null && b.isSelected();
+            Color c = selected ? Accent : b.baseColor;
+            c = Color.Lerp(c, Color.Lerp(c, Color.white, 0.35f), b.hover);
+            b.mat.SetColor("_BaseColor", c);
+            b.label.color = selected ? new Color(0.05f, 0.07f, 0.12f) : Color.white;
+            b.root.localScale = new Vector3(BaseScale(b).x * (1f + 0.04f * b.hover), BaseScale(b).y * (1f + 0.04f * b.hover), BaseScale(b).z);
+        }
+    }
+
+    readonly Dictionary<MenuButton, Vector3> baseScales = new Dictionary<MenuButton, Vector3>();
+    Vector3 BaseScale(MenuButton b)
+    {
+        if (!baseScales.TryGetValue(b, out var s)) baseScales[b] = s = b.root.localScale;
+        return s;
+    }
+
+    void UpdatePointer()
+    {
+        bool hasRay = GetPointerRay(out Ray ray, out bool isController);
+        MenuButton hit = null;
+        Vector3 end = ray.origin + ray.direction * 3f;
+
+        if (hasRay && Physics.Raycast(ray, out RaycastHit info, 10f, ~0, QueryTriggerInteraction.Collide))
+        {
+            if (byCollider.TryGetValue(info.collider, out var b) && b.page == page) hit = b;
+            if (info.collider.transform.IsChildOf(transform)) end = info.point;
+        }
+
+        if (hit != null) { hovered = hit; keyIndex = PageButtons().IndexOf(hit); keyboardMode = false; }
+        else if (!keyboardMode) hovered = null;   // keep the keyboard selection, drop the pointer one
+
+        laser.enabled = hasRay && isController;
+        cursor.gameObject.SetActive(laser.enabled && hit != null);
+        if (laser.enabled)
+        {
+            laser.SetPosition(0, ray.origin);
+            laser.SetPosition(1, end);
+            cursor.position = end;
+        }
+    }
+
+    // On the headset: ray from the right controller. In the Editor without a headset: the mouse.
+    bool GetPointerRay(out Ray ray, out bool isController)
+    {
+        ray = default;
+        isController = UnityEngine.XR.XRSettings.isDeviceActive;
+        if (!isController)
+        {
+            if (Mouse.current == null || Camera.main == null) return false;
+            ray = Camera.main.ScreenPointToRay(Mouse.current.position.ReadValue());
+            return true;
+        }
+
+        if (rightController == null && !controllerSearched)
+        {
+            rightController = FindByName("Right Controller");
+            controllerSearched = true;          // search the scene only once
+        }
+        if (rightController != null && rightController.gameObject.activeInHierarchy)
+        {
+            ray = new Ray(rightController.position, rightController.forward);
+            return true;
+        }
+
+        // fallback: read the controller pose directly (it is relative to the XR rig's camera offset)
+        Camera cam = Camera.main;
+        if (cam == null || cam.transform.parent == null) return false;
+        Transform space = cam.transform.parent;
+        ray = new Ray(space.TransformPoint(handPos.ReadValue<Vector3>()),
+                      space.rotation * handRot.ReadValue<Quaternion>() * Vector3.forward);
+        return true;
+    }
+
+    static Transform FindByName(string name)
+    {
+        foreach (var t in FindObjectsByType<Transform>(FindObjectsSortMode.None))
+            if (t.name == name) return t;
+        return null;
+    }
+
+    List<MenuButton> PageButtons() => buttons.FindAll(b => b.page == page);
+
+    void MoveKey(int dir)
+    {
+        var list = PageButtons();
+        if (list.Count == 0) return;
+        keyboardMode = true;
+        keyIndex = keyIndex < 0 ? 0 : (keyIndex + dir + list.Count) % list.Count;
+        hovered = list[keyIndex];
+    }
+
+    void Press(MenuButton b)
+    {
+        if (b.page != page) return;
+        clickSound.Play();
+        b.hover = 0f;                 // quick "press in" flash
+        b.onClick?.Invoke();
+    }
+
+    // ---------- small helpers ----------
+
+    // short soft "tick" made in code, so no sound file is needed
+    static AudioClip MakeClickClip()
+    {
+        const int rate = 44100;
+        int n = (int)(rate * 0.06f);
+        var data = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)rate;
+            data[i] = Mathf.Sin(2f * Mathf.PI * 1100f * t) * Mathf.Exp(-t * 70f) * 0.25f;
+        }
+        var clip = AudioClip.Create("MenuClick", n, 1, rate, false);
+        clip.SetData(data, 0);
+        return clip;
+    }
+
+    Material Mat(Color c)
+    {
+        var m = new Material(shader);
+        m.SetColor("_BaseColor", c);
+        return m;
+    }
+
+    static GameObject Box(string name, Transform parent, Vector3 pos, Vector3 size, Material m, bool keepCollider)
+    {
+        var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        go.name = name;
+        if (!keepCollider) Destroy(go.GetComponent<Collider>());
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = pos;
+        go.transform.localScale = size;
+        var mr = go.GetComponent<MeshRenderer>();
+        mr.sharedMaterial = m;
+        mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        return go;
+    }
+
+    // TextMeshPro that fits its box (size = width x height in metres)
+    static TextMeshPro Txt(Transform parent, string text, Vector2 pos, Vector2 size, TextAlignmentOptions align,
+                           Color color, FontStyles style = FontStyles.Normal)
+    {
+        var go = new GameObject("Text " + text);
+        go.transform.SetParent(parent, false);
+        go.transform.localPosition = new Vector3(pos.x, pos.y, ZText);
+        var tmp = go.AddComponent<TextMeshPro>();
+        tmp.rectTransform.sizeDelta = size;
+        tmp.enableAutoSizing = true;
+        tmp.fontSizeMin = 0.05f;
+        tmp.fontSizeMax = 20f;
+        tmp.alignment = align;
+        tmp.enableWordWrapping = true;
+        tmp.fontStyle = style;
+        tmp.color = color;
+        tmp.text = text;
+        return tmp;
+    }
+}

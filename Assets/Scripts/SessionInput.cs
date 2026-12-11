@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 /// Controls for the talk. Bindings are created in code, so no Input Actions asset is needed.
 ///   Start talk      : A (right controller)  or F1
 ///   End talk        : B (right controller)  or F2
-///   Comfort level   : X (left controller)   or F3  (Low / Medium / High)
+///   Comfort level   : X (left controller)   or F3  (Friendly / Normal / Strict)
 /// F-keys are used so they do not clash with the XR Device Simulator in the Editor.
 /// </summary>
 public class SessionInput : MonoBehaviour

@@ -47,6 +47,9 @@ public class AudienceManager : MonoBehaviour
     public float CurrentSilence => silenceTimer;
     public float AverageEngagement => SessionSeconds > 0f ? engagementSum / SessionSeconds : Engagement;
 
+    // talk length goal set in the start menu (0 = no limit). The stage monitor shows "1:23 / 5:00".
+    public float TargetSeconds { get; set; }
+
     public event Action<State> StateChanged;
 
     readonly List<IAudienceMember> members = new List<IAudienceMember>();
@@ -55,7 +58,7 @@ public class AudienceManager : MonoBehaviour
     bool wasSpeaking, longCounted;
 
     static readonly float[] IntensityLevels = { 0.25f, 0.5f, 0.85f };
-    static readonly string[] IntensityNames = { "Low", "Medium", "High" };
+    public static readonly string[] IntensityNames = { "Friendly", "Normal", "Strict" };
 
     public string IntensityLabel
     {
@@ -68,11 +71,31 @@ public class AudienceManager : MonoBehaviour
         }
     }
 
-    public void CycleIntensity()
+    public int IntensityIndex => Array.IndexOf(IntensityNames, IntensityLabel);
+
+    public void SetIntensityIndex(int i) => intensity = IntensityLevels[Mathf.Clamp(i, 0, IntensityLevels.Length - 1)];
+
+    public void CycleIntensity() => SetIntensityIndex((IntensityIndex + 1) % IntensityLevels.Length);
+
+    /// <summary>
+    /// Shows only part of the audience (0..1). The people closest to the speaker stay,
+    /// so a "small" audience fills the front rows instead of random empty seats.
+    /// </summary>
+    public void SetAudienceSize(float fraction)
     {
-        int idx = Array.IndexOf(IntensityNames, IntensityLabel);
-        intensity = IntensityLevels[(idx + 1) % IntensityLevels.Length];
+        Vector3 from = Camera.main != null ? Camera.main.transform.position : transform.position;
+        var sorted = new List<IAudienceMember>(members);
+        sorted.RemoveAll(m => !(m is Component c) || c == null);
+        sorted.Sort((a, b) => Dist(a, from).CompareTo(Dist(b, from)));
+        int keep = Mathf.CeilToInt(sorted.Count * Mathf.Clamp01(fraction));
+        for (int i = 0; i < sorted.Count; i++)
+            ((Component)sorted[i]).gameObject.SetActive(i < keep);
     }
+
+    static float Dist(IAudienceMember m, Vector3 p) => (((Component)m).transform.position - p).sqrMagnitude;
+
+    // hidden members (small audience) must not murmur or clap
+    static bool IsVisible(IAudienceMember m) => m is Component c && c != null && c.gameObject.activeInHierarchy;
 
     public void Register(IAudienceMember m) { if (m != null && !members.Contains(m)) members.Add(m); }
     public void Unregister(IAudienceMember m) => members.Remove(m);
@@ -91,7 +114,8 @@ public class AudienceManager : MonoBehaviour
     {
         if (Current != State.Listening) return;
         SetState(State.Applause);
-        foreach (var m in members) m.Applaud(UnityEngine.Random.Range(0f, 0.6f));
+        foreach (var m in members)
+            if (IsVisible(m)) m.Applaud(UnityEngine.Random.Range(0f, 0.6f));
     }
 
     void Update()
@@ -139,7 +163,10 @@ public class AudienceManager : MonoBehaviour
         if (Engagement >= murmurBelow || members.Count == 0) return;
         float chancePerSecond = (murmurBelow - Engagement) * 2f * intensity;
         if (UnityEngine.Random.value < chancePerSecond * dt)
-            members[UnityEngine.Random.Range(0, members.Count)].Murmur();
+        {
+            var m = members[UnityEngine.Random.Range(0, members.Count)];
+            if (IsVisible(m)) m.Murmur();
+        }
     }
 
     void SetState(State s)
