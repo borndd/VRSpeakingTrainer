@@ -99,6 +99,9 @@ public class GazeTracker
 
     public float Seconds(Zone z) => lookSeconds[(int)z];
 
+    /// <summary>Seconds since the speaker last looked at this audience zone.</summary>
+    public float SecondsSinceLook(Zone z) => z <= Zone.Right ? sinceLook[(int)z] : 0f;
+
     float AudienceSeconds => lookSeconds[0] + lookSeconds[1] + lookSeconds[2];
     float TotalSeconds => AudienceSeconds + lookSeconds[3] + lookSeconds[4];
 

@@ -61,6 +61,10 @@ public class AudienceManager : MonoBehaviour
     public float TargetSeconds { get; set; }
 
     public event Action<State> StateChanged;
+    public event Action GoodPauseMade;          // for live coaching tips
+    public event Action LongSilenceStarted;
+
+    public IReadOnlyList<IAudienceMember> Members => members;
 
     // ---- voice feedback (from MicInput.Voice) ----
     public VoiceAnalyzer Voice => mic != null ? mic.Voice : null;
@@ -174,7 +178,7 @@ public class AudienceManager : MonoBehaviour
             if (!wasSpeaking && silenceTimer >= goodPauseMin)
             {
                 // a pause just ended
-                if (silenceTimer <= goodPauseMax) { target += goodPauseBonus; GoodPauses++; }
+                if (silenceTimer <= goodPauseMax) { target += goodPauseBonus; GoodPauses++; GoodPauseMade?.Invoke(); }
                 speakTimer = 0f; // any real pause resets the "rushing" timer
             }
             speakTimer += dt;
@@ -188,7 +192,7 @@ public class AudienceManager : MonoBehaviour
             if (silenceTimer > longPause)
             {
                 target -= longPauseDrop * dt;
-                if (!longCounted) { LongPauses++; longCounted = true; LongPauseTimes.Add(SessionSeconds); }
+                if (!longCounted) { LongPauses++; longCounted = true; LongPauseTimes.Add(SessionSeconds); LongSilenceStarted?.Invoke(); }
             }
         }
 

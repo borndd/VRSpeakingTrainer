@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.XR;
 
 // Floating menu panel in front of the speaker. Pages:
 //   HOME      : what the app is + how it works in 3 steps + Start / Settings / Controls
@@ -16,6 +17,10 @@ using UnityEngine.InputSystem;
 //   Quest  : point the right controller at a button (laser + highlight), pull the trigger.
 //   Editor : click with the mouse, or Up / Down arrows + Enter.
 //   A / B / X still work as shortcuts (SessionInput).
+//
+// Premium touches: elements slide in one after another, controller vibration on hover/click,
+// generated UI sounds, a countdown ring, an animated report (bars grow, numbers count up, the
+// grade "stamps" in), the panel follows you if you turn away, and a personal-best badge.
 //
 // Setup: none. If the scene has an AudienceManager, this menu creates itself when Play starts
 // (see AutoCreate). Everything is built from code like StageMonitor, so no prefabs are needed.
@@ -68,7 +73,7 @@ public class StartMenu : MonoBehaviour
     readonly Dictionary<Page, GameObject> pages = new Dictionary<Page, GameObject>();
 
     int comfort = 1, size = 2, length, keyIndex = -1;
-    bool notes = true, keyboardMode, controllerSearched;
+    bool notes = true, tips = true, keyboardMode, controllerSearched;
 
     Page page = Page.Hidden;
     Transform panel;
@@ -76,7 +81,20 @@ public class StartMenu : MonoBehaviour
     TextMeshPro summaryText, moodHelpText, countdownText;
 
     // report page
-    TextMeshPro reportTitle, reportGrade, graphEndLabel, graphNote;
+    TextMeshPro reportTitle, reportGrade, reportBadge, graphEndLabel, graphNote;
+    Transform graphRoot;
+    readonly float[] barHeights = new float[60];
+    int barCount;
+    bool sessionRecorded;
+
+    // animation state
+    readonly Dictionary<Page, List<Transform>> pageItems = new Dictionary<Page, List<Transform>>();
+    readonly Dictionary<Transform, Vector3> itemBase = new Dictionary<Transform, Vector3>();
+    float entranceTime, numberPop = 1f, placeRaise;
+    bool following;
+    MenuButton lastHovered;
+    readonly GameObject[] ringSegments = new GameObject[24];
+    Material ringDim, ringLit;
     readonly TextMeshPro[] statValues = new TextMeshPro[4];
     readonly TextMeshPro[] statLabels = new TextMeshPro[4];
     readonly GameObject[] silenceMarks = new GameObject[12];
@@ -147,7 +165,7 @@ public class StartMenu : MonoBehaviour
         clickSound = gameObject.AddComponent<AudioSource>();
         clickSound.playOnAwake = false;
         clickSound.spatialBlend = 0f;
-        clickSound.clip = MakeClickClip();
+        _ = SoundBank.Click; _ = SoundBank.Tick; _ = SoundBank.Go; _ = SoundBank.Success;   // generate now, not on first click
 
         audience.StateChanged += OnSessionState;
         StartCoroutine(ShowFirstTime());
@@ -207,12 +225,13 @@ public class StartMenu : MonoBehaviour
         // SETTINGS
         Transform set = NewPage(Page.Settings);
         Txt(set, "Settings", new Vector2(0f, h * 0.38f), new Vector2(w * 0.9f, h * 0.1f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
-        OptionRow(set, "Audience mood", h * 0.23f, AudienceManager.IntensityNames, () => comfort, v => comfort = v);
-        moodHelpText = Txt(set, "", new Vector2(w * 0.1f, h * 0.14f), new Vector2(w * 0.72f, h * 0.05f), TextAlignmentOptions.Left, Grey);
-        OptionRow(set, "Audience size", h * 0.04f, SizeNames, () => size, v => size = v);
-        OptionRow(set, "Talk length", -h * 0.10f, LengthNames, () => length, v => length = v);
-        OptionRow(set, "Notes board", -h * 0.24f, new[] { "On", "Off" }, () => notes ? 0 : 1, v => notes = v == 0);
-        AddButton(Page.Settings, set, "Back", new Vector2(0f, -h * 0.39f), new Vector2(w * 0.22f, h * 0.08f), ButtonColor, () => SetPage(Page.Home));
+        OptionRow(set, "Audience mood", h * 0.26f, AudienceManager.IntensityNames, () => comfort, v => comfort = v);
+        moodHelpText = Txt(set, "", new Vector2(w * 0.1f, h * 0.175f), new Vector2(w * 0.72f, h * 0.05f), TextAlignmentOptions.Left, Grey);
+        OptionRow(set, "Audience size", h * 0.085f, SizeNames, () => size, v => size = v);
+        OptionRow(set, "Talk length", -h * 0.04f, LengthNames, () => length, v => length = v);
+        OptionRow(set, "Notes board", -h * 0.165f, new[] { "On", "Off" }, () => notes ? 0 : 1, v => notes = v == 0);
+        OptionRow(set, "Live tips", -h * 0.29f, new[] { "On", "Off" }, () => tips ? 0 : 1, v => tips = v == 0);
+        AddButton(Page.Settings, set, "Back", new Vector2(0f, -h * 0.41f), new Vector2(w * 0.22f, h * 0.08f), ButtonColor, () => SetPage(Page.Home));
 
         // CONTROLS
         Transform help = NewPage(Page.Help);
@@ -239,12 +258,22 @@ public class StartMenu : MonoBehaviour
         // COUNTDOWN
         Transform cd = NewPage(Page.Countdown);
         Txt(cd, "Get ready", new Vector2(0f, h * 0.25f), new Vector2(w * 0.8f, h * 0.1f), TextAlignmentOptions.Center, Grey);
-        countdownText = Txt(cd, "3", new Vector2(0f, -h * 0.02f), new Vector2(w * 0.5f, h * 0.4f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        ringDim = Mat(new Color(0.16f, 0.20f, 0.29f));
+        ringLit = Mat(StartColor);
+        for (int i = 0; i < ringSegments.Length; i++)
+        {
+            float ang = i * 360f / ringSegments.Length;
+            Vector3 dir = Quaternion.Euler(0f, 0f, -ang) * Vector3.up;
+            ringSegments[i] = Box("Ring" + i, cd, new Vector3(0f, -h * 0.02f, ZCard) + dir * 0.17f, new Vector3(0.012f, 0.034f, 0.004f), ringDim, false);
+            ringSegments[i].transform.localRotation = Quaternion.Euler(0f, 0f, -ang);
+        }
+        countdownText = Txt(cd, "3", new Vector2(0f, -h * 0.02f), new Vector2(w * 0.18f, h * 0.24f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
 
         // AFTER TALK = report page (filled in FillReport)
         Transform after = NewPage(Page.AfterTalk);
         reportTitle = Txt(after, "Well done!", new Vector2(-w * 0.12f, h * 0.39f), new Vector2(w * 0.62f, h * 0.09f), TextAlignmentOptions.Left, Yellow, FontStyles.Bold);
-        reportGrade = Txt(after, "B", new Vector2(w * 0.36f, h * 0.37f), new Vector2(w * 0.14f, h * 0.15f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        reportGrade = Txt(after, "B", new Vector2(w * 0.36f, h * 0.385f), new Vector2(w * 0.14f, h * 0.12f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        reportBadge = Txt(after, "", new Vector2(w * 0.33f, h * 0.30f), new Vector2(w * 0.26f, h * 0.035f), TextAlignmentOptions.Center, Yellow, FontStyles.Bold);
         Txt(after, "Audience engagement during your talk   (red lines = long silences)", new Vector2(-w * 0.12f, h * 0.30f), new Vector2(w * 0.62f, h * 0.045f), TextAlignmentOptions.Left, Grey);
 
         graphMin = new Vector2(-w * 0.40f, h * 0.0f);
@@ -257,16 +286,19 @@ public class StartMenu : MonoBehaviour
         graphEndLabel = Txt(after, "", new Vector2(graphMax.x - w * 0.04f, graphMin.y - h * 0.02f), new Vector2(w * 0.08f, h * 0.03f), TextAlignmentOptions.Right, Grey);
         graphNote = Txt(after, "", new Vector2(0f, h * 0.12f), new Vector2(w * 0.6f, h * 0.06f), TextAlignmentOptions.Center, Grey);
 
-        // bar chart: up to 60 bars, each one an average of a slice of the talk
+        // bar chart: up to 60 bars, each one an average of a slice of the talk.
+        // Bars and silence marks live in their own container because their positions change each talk.
+        graphRoot = new GameObject("Graph").transform;
+        graphRoot.SetParent(after, false);
         for (int i = 0; i < barColors.Length; i++) barColors[i] = Mat(Gauge(i / (barColors.Length - 1f)));
         for (int i = 0; i < bars.Length; i++)
         {
-            bars[i] = Box("Bar" + i, after, Vector3.zero, Vector3.one * 0.01f, barColors[0], false);
+            bars[i] = Box("Bar" + i, graphRoot, Vector3.zero, Vector3.one * 0.01f, barColors[0], false);
             bars[i].SetActive(false);
         }
         for (int i = 0; i < silenceMarks.Length; i++)
         {
-            silenceMarks[i] = Box("SilenceMark" + i, after, Vector3.zero, new Vector3(0.004f, graphMax.y - graphMin.y, 0.001f), Mat(new Color(0.95f, 0.3f, 0.3f)), false);
+            silenceMarks[i] = Box("SilenceMark" + i, graphRoot, Vector3.zero, new Vector3(0.004f, graphMax.y - graphMin.y, 0.001f), Mat(new Color(0.95f, 0.3f, 0.3f)), false);
             silenceMarks[i].SetActive(false);
         }
 
@@ -293,6 +325,15 @@ public class StartMenu : MonoBehaviour
         foreach (var list in byHeight.Values) SameFontSize(list);
         SameFontSize(stepTextList);
         SameFontSize(new List<TextMeshPro>(statLabels));
+
+        // remember every element's place for the slide-in animation (top elements first)
+        foreach (var kv in pages)
+        {
+            var items = new List<Transform>();
+            foreach (Transform child in kv.Value.transform) { items.Add(child); itemBase[child] = child.localPosition; }
+            items.Sort((a, b) => b.localPosition.y.CompareTo(a.localPosition.y));
+            pageItems[kv.Key] = items;
+        }
 
         panel.gameObject.SetActive(false);
     }
@@ -378,33 +419,54 @@ public class StartMenu : MonoBehaviour
         hovered = null;
         if (p == Page.Hidden) { laser.enabled = false; cursor.gameObject.SetActive(false); return; }
 
-        if (wasHidden) PlaceInFrontOfSpeaker(p == Page.AfterTalk ? 0.12f : 0f);
+        placeRaise = p == Page.AfterTalk ? 0.12f : 0f;
+        if (wasHidden) { PlaceInFrontOfSpeaker(placeRaise); following = false; }
         popTimer = 0f;
+        entranceTime = 0f;
         RefreshTexts();
-        if (p == Page.AfterTalk) FillReport();
+        if (p == Page.AfterTalk) { FillReport(); routine = StartCoroutine(RevealReport()); }
         if (p == Page.Countdown) routine = StartCoroutine(Countdown());
     }
 
     IEnumerator Countdown()
     {
         ApplySettings();
-        for (int n = 3; n >= 1; n--)
+        const float total = 3f;
+        float t = 0f;
+        int shown = 0;
+        foreach (var seg in ringSegments) seg.GetComponent<Renderer>().sharedMaterial = ringDim;
+        countdownText.color = Color.white;
+        while (t < total)
         {
-            countdownText.text = n.ToString();
-            countdownText.color = Color.white;
-            popTimer = 0f;
-            yield return new WaitForSeconds(1f);
+            int n = 3 - (int)t;
+            if (n != shown)
+            {
+                shown = n;
+                countdownText.text = n.ToString();
+                numberPop = 0f;
+                Play(SoundBank.Tick);
+                Buzz(0.15f, 0.03f);
+            }
+            int lit = Mathf.FloorToInt(t / total * ringSegments.Length);   // the ring fills like a clock
+            for (int i = 0; i < ringSegments.Length; i++)
+                ringSegments[i].GetComponent<Renderer>().sharedMaterial = i < lit ? ringLit : ringDim;
+            t += Time.deltaTime;
+            yield return null;
         }
+        foreach (var seg in ringSegments) seg.GetComponent<Renderer>().sharedMaterial = ringLit;
         countdownText.text = "Go!";
         countdownText.color = StartColor;
-        yield return new WaitForSeconds(0.4f);
+        numberPop = 0f;
+        Play(SoundBank.Go);
+        Buzz(0.45f, 0.08f);
+        yield return new WaitForSeconds(0.45f);
         routine = null;
         if (audience.Current != AudienceManager.State.Listening) audience.StartSession(); // hides the menu via OnSessionState
     }
 
     void OnSessionState(AudienceManager.State s)
     {
-        if (s == AudienceManager.State.Listening) SetPage(Page.Hidden);       // also when A is pressed
+        if (s == AudienceManager.State.Listening) { sessionRecorded = false; SetPage(Page.Hidden); }   // also when A is pressed
         else if (s == AudienceManager.State.Applause) StartCoroutine(ShowAfterTalk());
     }
 
@@ -417,14 +479,36 @@ public class StartMenu : MonoBehaviour
     // put the panel at eye height in front of the speaker, turned to face them
     void PlaceInFrontOfSpeaker(float raise)
     {
+        if (TargetPose(raise, out Vector3 pos, out Quaternion rot)) transform.SetPositionAndRotation(pos, rot);
+    }
+
+    bool TargetPose(float raise, out Vector3 pos, out Quaternion rot)
+    {
+        pos = transform.position; rot = transform.rotation;
         Camera cam = Camera.main;
-        if (cam == null) return;
+        if (cam == null) return false;
         Vector3 forward = cam.transform.forward;
         forward.y = 0f;
         if (forward.sqrMagnitude < 0.01f) forward = Vector3.forward;
         forward.Normalize();
-        transform.position = cam.transform.position + forward * distance + Vector3.up * (raise - 0.05f);
-        transform.rotation = Quaternion.LookRotation(forward);
+        pos = cam.transform.position + forward * distance + Vector3.up * (raise - 0.05f);
+        rot = Quaternion.LookRotation(forward);
+        return true;
+    }
+
+    // "tag-along": if you turn away more than 50 degrees, the panel glides back in front of you
+    void FollowHead(float dt)
+    {
+        Camera cam = Camera.main;
+        if (cam == null) return;
+        Vector3 look = cam.transform.forward; look.y = 0f;
+        Vector3 toPanel = transform.position - cam.transform.position; toPanel.y = 0f;
+        if (look.sqrMagnitude < 0.01f || toPanel.sqrMagnitude < 0.01f) return;
+        if (Vector3.Angle(look, toPanel) > 50f) following = true;
+        if (!following || !TargetPose(placeRaise, out Vector3 pos, out Quaternion rot)) return;
+        transform.position = Vector3.Lerp(transform.position, pos, dt * 3f);
+        transform.rotation = Quaternion.Slerp(transform.rotation, rot, dt * 3f);
+        if (Vector3.Distance(transform.position, pos) < 0.03f) following = false;
     }
 
     // ---------- report page ----------
@@ -436,14 +520,28 @@ public class StartMenu : MonoBehaviour
         string grade = avg >= 0.8f ? "A" : avg >= 0.65f ? "B" : avg >= 0.5f ? "C" : "D";
         reportGrade.text = grade;
         reportGrade.color = Gauge(avg);
-        reportTitle.text = $"Well done!  <size=60%><color=#9AA1B3>{Clock(a.SessionSeconds)} talk, {Mathf.RoundToInt(avg * 100f)}% engagement</color></size>";
+        SetReportTitle(0f);
+
+        // session counter and personal best (saved on the headset)
+        if (!sessionRecorded)
+        {
+            sessionRecorded = true;
+            int sessions = PlayerPrefs.GetInt("pst.sessions", 0) + 1;
+            float best = PlayerPrefs.GetFloat("pst.best", 0f);
+            bool newBest = a.SessionSeconds >= 20f && avg > best;
+            PlayerPrefs.SetInt("pst.sessions", sessions);
+            if (newBest) PlayerPrefs.SetFloat("pst.best", avg);
+            PlayerPrefs.Save();
+            reportBadge.text = newBest && sessions > 1 ? "New personal best!" : $"Session {sessions}";
+            reportBadge.color = newBest && sessions > 1 ? Yellow : Grey;
+        }
 
         // engagement graph
         var points = a.Timeline;
         bool enough = points.Count >= 3;
         graphNote.text = enough ? "" : "Talk longer than a few seconds to see the graph.";
         graphEndLabel.text = Clock(a.SessionSeconds);
-        int barCount = enough ? Mathf.Min(bars.Length, points.Count) : 0;
+        barCount = enough ? Mathf.Min(bars.Length, points.Count) : 0;
         float slot = (graphMax.x - graphMin.x) / Mathf.Max(1, barCount);
         for (int i = 0; i < bars.Length; i++)
         {
@@ -455,9 +553,9 @@ public class StartMenu : MonoBehaviour
             float sum = 0f;
             for (int k = from; k < to; k++) sum += points[k];
             float v = Mathf.Clamp(sum / (to - from), 0.02f, 1f);
-            float height = (graphMax.y - graphMin.y) * v;
-            bars[i].transform.localPosition = new Vector3(graphMin.x + slot * (i + 0.5f), graphMin.y + height / 2f, ZCard - 0.004f);
-            bars[i].transform.localScale = new Vector3(slot * 0.75f, height, 0.002f);
+            barHeights[i] = (graphMax.y - graphMin.y) * v;               // RevealReport grows the bar to this
+            bars[i].transform.localPosition = new Vector3(graphMin.x + slot * (i + 0.5f), graphMin.y, ZCard - 0.004f);
+            bars[i].transform.localScale = new Vector3(slot * 0.75f, 0.0001f, 0.002f);
             bars[i].GetComponent<Renderer>().sharedMaterial = barColors[Mathf.RoundToInt(v * (barColors.Length - 1))];   // red = bored, green = engaged
         }
         for (int i = 0; i < silenceMarks.Length; i++)
@@ -480,6 +578,53 @@ public class StartMenu : MonoBehaviour
         var gz = a.Gaze;
         statValues[3].text = $"{Pct(gz.AudienceShare(GazeTracker.Zone.Left))} / {Pct(gz.AudienceShare(GazeTracker.Zone.Center))} / {Pct(gz.AudienceShare(GazeTracker.Zone.Right))}";
         statValues[3].color = Gauge(gz.Score);
+    }
+
+    void SetReportTitle(float progress)
+    {
+        float avg = audience.AverageEngagement * progress;             // counts up during the reveal
+        reportTitle.text = $"Well done!  <size=60%><color=#9AA1B3>{Clock(audience.SessionSeconds)} talk, {Mathf.RoundToInt(avg * 100f)}% engagement</color></size>";
+    }
+
+    // the report builds itself: bars grow left to right, numbers count up, cards pop in, the grade stamps down
+    IEnumerator RevealReport()
+    {
+        float slotStart = 0.25f, growTime = 0.35f, spread = 0.8f;
+        foreach (var v in statValues) v.transform.localScale = Vector3.zero;
+        reportGrade.transform.localScale = Vector3.zero;
+        reportBadge.transform.localScale = Vector3.zero;
+        bool stamped = false;
+        float t = 0f;
+        while (t < 2.6f)
+        {
+            t += Time.deltaTime;
+            for (int i = 0; i < barCount; i++)
+            {
+                float k = EaseOut(Mathf.Clamp01((t - slotStart - spread * i / Mathf.Max(1, barCount)) / growTime));
+                float hgt = Mathf.Max(0.0001f, barHeights[i] * k);
+                Vector3 pos = bars[i].transform.localPosition, sc = bars[i].transform.localScale;
+                bars[i].transform.localPosition = new Vector3(pos.x, graphMin.y + hgt / 2f, pos.z);
+                bars[i].transform.localScale = new Vector3(sc.x, hgt, sc.z);
+            }
+            SetReportTitle(Mathf.Clamp01(t / 1.4f));
+            for (int i = 0; i < statValues.Length; i++)
+                statValues[i].transform.localScale = Vector3.one * EaseOutBack(Mathf.Clamp01((t - 1.1f - i * 0.12f) / 0.3f));
+            float g = Mathf.Clamp01((t - 1.7f) / 0.22f);
+            if (g > 0f && !stamped) { stamped = true; Play(SoundBank.Success, 0.8f); Buzz(0.35f, 0.07f); }
+            reportGrade.transform.localScale = Vector3.one * (g <= 0f ? 0f : Mathf.Lerp(2.2f, 1f, EaseOut(g)));
+            reportBadge.transform.localScale = Vector3.one * EaseOutBack(Mathf.Clamp01((t - 2.0f) / 0.3f));
+            yield return null;
+        }
+        routine = null;
+    }
+
+    static float EaseOut(float x) => 1f - Mathf.Pow(1f - Mathf.Clamp01(x), 3f);
+
+    static float EaseOutBack(float x)
+    {
+        const float c1 = 1.70158f, c3 = c1 + 1f;
+        x = Mathf.Clamp01(x);
+        return 1f + c3 * Mathf.Pow(x - 1f, 3f) + c1 * Mathf.Pow(x - 1f, 2f);
     }
 
     void Stat(int i, string value, string label)
@@ -508,6 +653,7 @@ public class StartMenu : MonoBehaviour
         size = PlayerPrefs.GetInt("pst.size", 2);
         length = PlayerPrefs.GetInt("pst.length", 0);
         notes = PlayerPrefs.GetInt("pst.notes", 1) == 1;
+        tips = PlayerPrefs.GetInt("pst.tips", 1) == 1;
     }
 
     void ApplySettings()
@@ -516,11 +662,13 @@ public class StartMenu : MonoBehaviour
         audience.SetAudienceSize(SizeValues[size]);
         audience.TargetSeconds = LengthValues[length];
         if (prompter != null) prompter.gameObject.SetActive(notes);
+        CoachToasts.Enabled = tips;
 
         PlayerPrefs.SetInt("pst.comfort", comfort);
         PlayerPrefs.SetInt("pst.size", size);
         PlayerPrefs.SetInt("pst.length", length);
         PlayerPrefs.SetInt("pst.notes", notes ? 1 : 0);
+        PlayerPrefs.SetInt("pst.tips", tips ? 1 : 0);
         PlayerPrefs.Save();
         RefreshTexts();
     }
@@ -544,6 +692,23 @@ public class StartMenu : MonoBehaviour
         float ease = 1f - Mathf.Pow(1f - popTimer, 3f);
         panel.localScale = Vector3.one * Mathf.Lerp(0.92f, 1f, ease);
 
+        // elements slide up into place one after another
+        entranceTime += Time.deltaTime;
+        if (pageItems.TryGetValue(page, out var items))
+        {
+            float step = Mathf.Min(0.022f, 0.45f / Mathf.Max(1, items.Count));
+            for (int i = 0; i < items.Count; i++)
+            {
+                float k = EaseOut((entranceTime - i * step) / 0.3f);
+                items[i].localPosition = itemBase[items[i]] + Vector3.down * (1f - k) * 0.035f;
+            }
+        }
+
+        // countdown number punches in
+        numberPop = Mathf.Min(1f, numberPop + Time.deltaTime / 0.3f);
+        if (countdownText != null) countdownText.transform.localScale = Vector3.one * Mathf.Lerp(1.4f, 1f, EaseOut(numberPop));
+
+        FollowHead(Time.deltaTime);
         UpdatePointer();
 
         foreach (var b in buttons)
@@ -581,6 +746,8 @@ public class StartMenu : MonoBehaviour
 
         if (hit != null) { hovered = hit; keyIndex = PageButtons().IndexOf(hit); keyboardMode = false; }
         else if (!keyboardMode) hovered = null;   // keep the keyboard selection, drop the pointer one
+        if (hit != null && hit != lastHovered) Buzz(0.08f, 0.02f);      // tiny tick when the laser enters a button
+        lastHovered = hit;
 
         laser.enabled = hasRay && isController;
         cursor.gameObject.SetActive(laser.enabled && hit != null);
@@ -645,27 +812,22 @@ public class StartMenu : MonoBehaviour
     void Press(MenuButton b)
     {
         if (b.page != page) return;
-        clickSound.Play();
+        Play(SoundBank.Click);
+        Buzz(0.3f, 0.04f);
         b.hover = 0f;                 // quick "press in" flash
         b.onClick?.Invoke();
     }
 
     // ---------- small helpers ----------
 
-    // short soft "tick" made in code, so no sound file is needed
-    static AudioClip MakeClickClip()
+    void Play(AudioClip clip, float volume = 1f) => clickSound.PlayOneShot(clip, volume);
+
+    // short vibration of the right controller (does nothing in the Editor without a headset)
+    static void Buzz(float amplitude, float seconds)
     {
-        const int rate = 44100;
-        int n = (int)(rate * 0.06f);
-        var data = new float[n];
-        for (int i = 0; i < n; i++)
-        {
-            float t = i / (float)rate;
-            data[i] = Mathf.Sin(2f * Mathf.PI * 1100f * t) * Mathf.Exp(-t * 70f) * 0.25f;
-        }
-        var clip = AudioClip.Create("MenuClick", n, 1, rate, false);
-        clip.SetData(data, 0);
-        return clip;
+        if (!UnityEngine.XR.XRSettings.isDeviceActive) return;
+        var controller = InputSystem.GetDevice<XRControllerWithRumble>(UnityEngine.InputSystem.CommonUsages.RightHand);
+        controller?.SendImpulse(amplitude, seconds);
     }
 
     Material Mat(Color c)

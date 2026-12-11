@@ -52,6 +52,19 @@ public class MixamoAudienceMember : MonoBehaviour, IAudienceMember
     {
         audience = FindFirstObjectByType<AudienceManager>();
         if (audience != null) audience.Register(this);
+        // no sound files assigned? use the sounds generated in code
+        if (murmurClips == null || murmurClips.Length == 0) murmurClips = SoundBank.Murmurs;
+        if (clapClips == null || clapClips.Length == 0) clapClips = SoundBank.Claps;
+        if (voice == null)
+        {
+            voice = GetComponent<AudioSource>();
+            if (voice == null) voice = gameObject.AddComponent<AudioSource>();
+            voice.playOnAwake = false;
+            voice.spatialBlend = 1f;            // 3D: the sound comes from this seat
+            voice.minDistance = 1.5f;
+            voice.maxDistance = 25f;
+            voice.rolloffMode = AudioRolloffMode.Linear;
+        }
     }
 
     void OnDestroy()
