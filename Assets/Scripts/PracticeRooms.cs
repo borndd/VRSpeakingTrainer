@@ -225,7 +225,7 @@ public class PracticeRooms : MonoBehaviour
         {
             case Room.Interview:
                 // close and low, so you look over them at the interviewers behind the table
-                return new Vector3(side * 0.75f, hallSpot.y - 0.25f, 1.0f);
+                return new Vector3(side * 0.85f, hallSpot.y - 0.15f, 1.5f);   // visible at the bottom of your view
             case Room.Classroom:
                 return new Vector3(side * 0.95f, hallSpot.y, 1.5f);
             default:
