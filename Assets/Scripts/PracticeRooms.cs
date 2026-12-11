@@ -294,7 +294,7 @@ public class PracticeRooms : MonoBehaviour
                 SetSound(0f, 0.7f, 2.5f);
                 break;
             case Room.Interview:
-                Trilight(new Color(0.72f, 0.70f, 0.66f), new Color(0.56f, 0.52f, 0.47f), new Color(0.32f, 0.28f, 0.24f));
+                Trilight(new Color(0.80f, 0.76f, 0.70f), new Color(0.62f, 0.57f, 0.50f), new Color(0.34f, 0.30f, 0.25f));
                 Fog(new Color(0.7f, 0.68f, 0.65f), 0.003f);
                 Sun(false, 0f);
                 SetSound(0f, 0.5f, 2f);
@@ -481,8 +481,8 @@ public class PracticeRooms : MonoBehaviour
     void BuildInterview(Transform r)
     {
         var floor = RoomKit.Lit(new Color(0.35f, 0.36f, 0.40f), 0.15f);      // carpet
-        var wall = RoomKit.Lit(new Color(0.83f, 0.81f, 0.77f), 0.1f);
-        var accent = RoomKit.Lit(new Color(0.22f, 0.30f, 0.40f), 0.2f);
+        var wall = RoomKit.Lit(new Color(0.88f, 0.84f, 0.76f), 0.05f);        // warm off-white
+        var accent = RoomKit.Lit(new Color(0.20f, 0.29f, 0.40f), 0.1f);
         var ceiling = RoomKit.Lit(new Color(0.93f, 0.93f, 0.93f), 0.05f);
         var tableTop = RoomKit.Lit(new Color(0.36f, 0.25f, 0.17f), 0.25f);
         var metal = RoomKit.Lit(new Color(0.65f, 0.66f, 0.68f), 0.35f, 0.6f);
@@ -493,6 +493,8 @@ public class PracticeRooms : MonoBehaviour
         RoomKit.Box(r, "Window", new Vector3(-3.44f, 1.6f, 1.5f), new Vector3(0.05f, 1.4f, 3f), RoomKit.Glow(new Color(0.78f, 0.86f, 0.95f)));
         RoomKit.PointLight(r, new Vector3(-2.5f, 2f, 1.5f), new Color(0.85f, 0.9f, 1f), 1.2f, 7f);
         RoomKit.PointLight(r, new Vector3(0f, 2.6f, 2.4f), new Color(1f, 0.94f, 0.84f), 1.5f, 8f);
+        // soft warm "key light" from the speaker's side, so the interviewers' faces are lit
+        RoomKit.SpotLight(r, new Vector3(0f, 2.5f, 0.2f), new Vector3(0f, 1.1f, 3.2f), new Color(1f, 0.9f, 0.78f), 2.2f, 60f, 7f);
         RoomKit.Box(r, "Ceiling lamp", new Vector3(0f, 2.87f, 2.4f), new Vector3(1.6f, 0.04f, 0.5f), RoomKit.Glow(new Color(1f, 0.98f, 0.92f)));
 
         // the interview table between you and the panel
