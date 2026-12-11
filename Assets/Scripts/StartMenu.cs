@@ -49,9 +49,9 @@ public class StartMenu : MonoBehaviour
     static readonly float[] LengthValues = { 0f, 120f, 300f, 600f };
     static readonly string[] MoodHelp =
     {
-        "Friendly: the audience never gets very bored. Best for your first tries.",
-        "Normal: a realistic audience. Good and bad pacing both show.",
-        "Strict: a tough crowd. Long silences and rushing are punished fast.",
+        "Friendly: the audience never gets very bored, no distractions. Best for your first tries.",
+        "Normal: a realistic audience, with an occasional distraction (a phone, a door).",
+        "Strict: a tough crowd and frequent distractions. Stay calm and keep going!",
     };
 
     // z offsets in front of the panel (negative z faces the speaker)
@@ -738,7 +738,8 @@ public class StartMenu : MonoBehaviour
     void SetReportTitle(float progress)
     {
         float avg = audience.AverageEngagement * progress;             // counts up during the reveal
-        reportTitle.text = $"Well done!  <size=60%><color=#9AA1B3>{Clock(audience.SessionSeconds)} talk, {Mathf.RoundToInt(avg * 100f)}% engagement</color></size>";
+        string distractions = StageDirector.DistractionsTotal > 0 ? $", distractions handled {StageDirector.DistractionsHandled}/{StageDirector.DistractionsTotal}" : "";
+        reportTitle.text = $"Well done!  <size=60%><color=#9AA1B3>{Clock(audience.SessionSeconds)} talk, {Mathf.RoundToInt(avg * 100f)}% engagement{distractions}</color></size>";
     }
 
     // the report builds itself: bars grow left to right, numbers count up, cards pop in, the grade stamps down

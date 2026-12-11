@@ -104,6 +104,44 @@ public static class ProceduralSounds
         return Normalize(x, 0.35f);
     }
 
+    /// <summary>A phone ringing in the audience: classic two-tone trill, two rings.</summary>
+    public static float[] Ringtone()
+    {
+        int n = (int)(3.2f * Rate);
+        var x = new float[n];
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)Rate;
+            float ring = t % 1.6f;                            // 1.0 s ringing, 0.6 s quiet
+            if (ring > 1.0f) continue;
+            float f = (int)(ring * 20f) % 2 == 0 ? 1318f : 1046f;   // switch tone 20 times per second
+            float env = Math.Min(1f, ring / 0.01f) * Math.Min(1f, (1.0f - ring) / 0.02f);
+            x[i] = (float)(Math.Sin(2 * Math.PI * f * t) + 0.3 * Math.Sin(4 * Math.PI * f * t)) * env;
+        }
+        return Normalize(x, 0.5f);
+    }
+
+    /// <summary>A door banging shut somewhere in the hall: low thump + short rattle.</summary>
+    public static float[] DoorBang()
+    {
+        var rnd = new Random(11);
+        int n = (int)(1.2f * Rate);
+        var x = new float[n];
+        var body = new Resonator();
+        float lp = 0f;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)Rate;
+            float noise = (float)(rnd.NextDouble() * 2 - 1);
+            lp += (noise - lp) * 0.08f;
+            float thump = (float)Math.Sin(2 * Math.PI * 70 * t) * (float)Math.Exp(-t * 9) * Math.Min(1f, t / 0.003f);
+            float crack = lp * (float)Math.Exp(-t * 25);
+            float rattle = t > 0.08f ? body.Process(noise, 900f, 12f) * (float)Math.Exp(-(t - 0.08f) * 14) * 0.6f : 0f;
+            x[i] = thump + crack * 2.5f + rattle;
+        }
+        return Normalize(x, 0.9f);
+    }
+
     public static float[] Click() => Tone(new[] { 1100f }, 0.06f, 70f, 0.25f);
     public static float[] Tick() => Tone(new[] { 880f }, 0.12f, 30f, 0.35f);
     public static float[] Go() => Tone(new[] { 880f, 1320f }, 0.7f, 6f, 0.4f);

@@ -5,6 +5,9 @@ using UnityEngine;
 ///   - quiet room tone all the time (a real hall is never fully silent)
 ///   - during the talk, now and then someone in the audience coughs (more often when they're bored)
 ///   - a warm spotlight fades in on the speaker when the talk starts and fades out at the end
+///   - distractions (exposure training): a phone rings in the audience, a door bangs, people whisper.
+///     How often depends on the audience mood: none for Friendly, sometimes for Normal, often for Strict.
+///     A distraction counts as "handled" if the speaker keeps talking (speaks again within 4 s).
 /// Setup: none, it creates itself when the scene has an AudienceManager (like StartMenu).
 /// </summary>
 public class StageDirector : MonoBehaviour
@@ -21,8 +24,17 @@ public class StageDirector : MonoBehaviour
     [SerializeField] Color spotColor = new Color(1f, 0.93f, 0.82f);
     [SerializeField] float spotHeight = 3.2f;
 
+    [Header("Distractions")]
+    [SerializeField] Vector2 normalEverySeconds = new Vector2(60f, 110f);
+    [SerializeField] Vector2 strictEverySeconds = new Vector2(30f, 55f);
+
+    public static int DistractionsTotal { get; private set; }
+    public static int DistractionsHandled { get; private set; }
+    public static event System.Action<string> DistractionHappened;   // for the live coach
+
     Light spot;
-    float nextCough;
+    float nextCough, nextDistraction, distractionAt = -1f;
+    bool distractionResolved = true;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void AutoCreate()
@@ -49,6 +61,8 @@ public class StageDirector : MonoBehaviour
         _ = SoundBank.Coughs;
         _ = SoundBank.Claps;
         _ = SoundBank.Murmurs;
+        _ = SoundBank.Ringtone;
+        _ = SoundBank.DoorBang;
 
         if (spotlight)
         {
@@ -76,6 +90,9 @@ public class StageDirector : MonoBehaviour
         if (s == AudienceManager.State.Listening)
         {
             nextCough = Time.time + Random.Range(coughEverySeconds.x, coughEverySeconds.y);
+            DistractionsTotal = DistractionsHandled = 0;
+            distractionResolved = true;
+            ScheduleDistraction(first: true);
             // hang the light above the speaker, pointing at their feet
             if (spot != null && Camera.main != null)
             {
@@ -89,6 +106,7 @@ public class StageDirector : MonoBehaviour
     void Update()
     {
         bool live = audience.Current == AudienceManager.State.Listening;
+        if (live) UpdateDistractions();
 
         if (spot != null)
         {
@@ -104,6 +122,67 @@ public class StageDirector : MonoBehaviour
             float boredom = 1f - audience.Engagement;
             nextCough = Time.time + Random.Range(coughEverySeconds.x, coughEverySeconds.y) * Mathf.Lerp(1f, 0.4f, boredom);
         }
+    }
+
+    // ---------- distractions ----------
+
+    void ScheduleDistraction(bool first = false)
+    {
+        int mood = audience.IntensityIndex;          // 0 Friendly, 1 Normal, 2 Strict
+        if (mood == 0) { nextDistraction = float.MaxValue; return; }
+        Vector2 range = mood == 2 ? strictEverySeconds : normalEverySeconds;
+        float wait = Random.Range(range.x, range.y);
+        nextDistraction = Time.time + (first ? Mathf.Max(20f, wait * 0.6f) : wait);   // never in the first 20 s
+    }
+
+    void UpdateDistractions()
+    {
+        // was the last one handled? The speaker must speak again soon after it
+        if (!distractionResolved)
+        {
+            float since = Time.time - distractionAt;
+            MicInput mic = audience.Mic;
+            if (since > 0.6f && mic != null && mic.IsSpeaking && since < 4f) { distractionResolved = true; DistractionsHandled++; }
+            else if (since >= 4f) { distractionResolved = true; DistractionHappened?.Invoke("Stay calm and continue"); }
+        }
+
+        if (Time.time < nextDistraction) return;
+        ScheduleDistraction();
+        Component m = RandomVisibleMember();
+        if (m == null) return;
+
+        int kind = Random.Range(0, 3);
+        Vector3 pos = m.transform.position + Vector3.up * 1.0f;
+        if (kind == 0)
+            AudioSource.PlayClipAtPoint(SoundBank.Ringtone, pos, 0.55f);                 // phone in the audience
+        else if (kind == 1)
+        {
+            // door somewhere at the side of the hall
+            Transform head = Camera.main != null ? Camera.main.transform : transform;
+            Vector3 side = Vector3.Cross(Vector3.up, head.forward).normalized * (Random.value < 0.5f ? -1f : 1f);
+            AudioSource.PlayClipAtPoint(SoundBank.DoorBang, head.position + side * 6f + head.forward * 4f, 0.8f);
+        }
+        else
+        {
+            // two neighbours whispering
+            var clips = SoundBank.Murmurs;
+            AudioSource.PlayClipAtPoint(clips[Random.Range(0, clips.Length)], pos, 0.7f);
+            AudioSource.PlayClipAtPoint(clips[Random.Range(0, clips.Length)], pos + Vector3.right * 0.6f, 0.6f);
+        }
+        DistractionsTotal++;
+        distractionAt = Time.time;
+        distractionResolved = false;
+    }
+
+    Component RandomVisibleMember()
+    {
+        var members = audience.Members;
+        for (int tries = 0; tries < 8 && members.Count > 0; tries++)
+        {
+            var c = members[Random.Range(0, members.Count)] as Component;
+            if (c != null && c.gameObject.activeInHierarchy) return c;
+        }
+        return null;
     }
 
     void Cough()

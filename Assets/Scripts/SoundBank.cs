@@ -9,7 +9,7 @@ using UnityEngine;
 public static class SoundBank
 {
     static AudioClip[] claps, murmurs, coughs;
-    static AudioClip room, click, tick, go, success;
+    static AudioClip room, click, tick, go, success, ring, door;
 
     public static AudioClip[] Claps => claps ??= Many("Clapping", 6, s => ProceduralSounds.Clapping(s));
     public static AudioClip[] Murmurs => murmurs ??= Many("Murmur", 5, s => ProceduralSounds.Murmur(s));
@@ -19,6 +19,8 @@ public static class SoundBank
     public static AudioClip Tick => tick ??= Make("Tick", ProceduralSounds.Tick());
     public static AudioClip Go => go ??= Make("Go", ProceduralSounds.Go());
     public static AudioClip Success => success ??= Make("Success", ProceduralSounds.Success());
+    public static AudioClip Ringtone => ring ??= Make("Ringtone", ProceduralSounds.Ringtone());
+    public static AudioClip DoorBang => door ??= Make("DoorBang", ProceduralSounds.DoorBang());
 
     static AudioClip[] Many(string name, int count, Func<int, float[]> make)
     {

@@ -55,7 +55,10 @@ public class CoachToasts : MonoBehaviour
         audience.GoodPauseMade += OnGoodPause;
         audience.LongSilenceStarted += OnLongSilence;
         audience.StateChanged += OnState;
+        StageDirector.DistractionHappened += OnDistraction;
     }
+
+    void OnDistraction(string tip) => Show(tip, Yellow);
 
     void OnDestroy()
     {
@@ -63,6 +66,7 @@ public class CoachToasts : MonoBehaviour
         audience.GoodPauseMade -= OnGoodPause;
         audience.LongSilenceStarted -= OnLongSilence;
         audience.StateChanged -= OnState;
+        StageDirector.DistractionHappened -= OnDistraction;
     }
 
     void OnState(AudienceManager.State s)
