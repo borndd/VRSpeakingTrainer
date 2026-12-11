@@ -71,7 +71,7 @@ public class StartMenu : MonoBehaviour
     bool notes = true, keyboardMode, controllerSearched;
 
     Page page = Page.Hidden;
-    Transform panel;
+    Transform panel, background, accentLine;
     Shader shader;
     TextMeshPro summaryText, moodHelpText, countdownText;
     TeleprompterBoard prompter;
@@ -165,8 +165,8 @@ public class StartMenu : MonoBehaviour
         panel = new GameObject("Panel").transform;
         panel.SetParent(transform, false);
 
-        Box("Background", panel, Vector3.zero, new Vector3(w, h, 0.02f), Mat(PanelColor), false);
-        Box("AccentLine", panel, new Vector3(0f, h / 2f - 0.006f, -0.011f), new Vector3(w, 0.012f, 0.002f), Mat(Accent), false);
+        background = Box("Background", panel, Vector3.zero, new Vector3(w, h, 0.02f), Mat(PanelColor), false).transform;
+        accentLine = Box("AccentLine", panel, new Vector3(0f, h / 2f - 0.006f, -0.011f), new Vector3(w, 0.012f, 0.002f), Mat(Accent), false).transform;
 
         // HOME
         Transform home = NewPage(Page.Home);
@@ -181,12 +181,13 @@ public class StartMenu : MonoBehaviour
             "After the talk you get a grade, your numbers and one tip.",
         };
         float cardW = w * 0.29f;
+        var stepTextList = new List<TextMeshPro>();
         for (int i = 0; i < 3; i++)
         {
             float x = (i - 1) * (cardW + w * 0.025f);
             Box("Step" + i, home, new Vector3(x, h * 0.07f, ZCard), new Vector3(cardW, h * 0.25f, 0.004f), Mat(CardColor), false);
             Txt(home, stepTitles[i], new Vector2(x, h * 0.15f), new Vector2(cardW * 0.88f, h * 0.06f), TextAlignmentOptions.Center, Accent, FontStyles.Bold);
-            Txt(home, stepTexts[i], new Vector2(x, h * 0.04f), new Vector2(cardW * 0.86f, h * 0.12f), TextAlignmentOptions.Center, Color.white);
+            stepTextList.Add(Txt(home, stepTexts[i], new Vector2(x, h * 0.04f), new Vector2(cardW * 0.86f, h * 0.12f), TextAlignmentOptions.Center, Color.white));
         }
         summaryText = Txt(home, "", new Vector2(0f, -h * 0.11f), new Vector2(w * 0.85f, h * 0.05f), TextAlignmentOptions.Center, Grey);
         AddButton(Page.Home, home, "Start practice", new Vector2(0f, -h * 0.22f), new Vector2(w * 0.42f, h * 0.11f), StartColor, () => SetPage(Page.Countdown));
@@ -233,13 +234,36 @@ public class StartMenu : MonoBehaviour
 
         // AFTER TALK
         Transform after = NewPage(Page.AfterTalk);
-        Txt(after, "Well done!", new Vector2(0f, h * 0.27f), new Vector2(w * 0.8f, h * 0.14f), TextAlignmentOptions.Center, Yellow, FontStyles.Bold);
-        Txt(after, "Your results are on the stage monitor below.", new Vector2(0f, h * 0.10f), new Vector2(w * 0.8f, h * 0.07f), TextAlignmentOptions.Center, Grey);
-        AddButton(Page.AfterTalk, after, "Practice again", new Vector2(-w * 0.17f, -h * 0.12f), new Vector2(w * 0.3f, h * 0.12f), StartColor, () => SetPage(Page.Countdown));
-        AddButton(Page.AfterTalk, after, "Main menu", new Vector2(w * 0.17f, -h * 0.12f), new Vector2(w * 0.3f, h * 0.12f), ButtonColor, () => SetPage(Page.Home));
+        // (a smaller panel: see PanelSizeFor)
+        Txt(after, "Well done!", new Vector2(0f, h * 0.12f), new Vector2(w * 0.5f, h * 0.11f), TextAlignmentOptions.Center, Yellow, FontStyles.Bold);
+        Txt(after, "Your results are on the stage monitor below.", new Vector2(0f, h * 0.035f), new Vector2(w * 0.55f, h * 0.045f), TextAlignmentOptions.Center, Grey);
+        AddButton(Page.AfterTalk, after, "Practice again", new Vector2(-w * 0.135f, -h * 0.1f), new Vector2(w * 0.25f, h * 0.1f), StartColor, () => SetPage(Page.Countdown));
+        AddButton(Page.AfterTalk, after, "Main menu", new Vector2(w * 0.135f, -h * 0.1f), new Vector2(w * 0.25f, h * 0.1f), ButtonColor, () => SetPage(Page.Home));
+
+        // same font size for texts of the same kind (auto-size alone makes long labels smaller)
+        var byHeight = new Dictionary<int, List<TextMeshPro>>();
+        foreach (var b in buttons)
+        {
+            int key = Mathf.RoundToInt(b.root.localScale.y * 1000f);
+            if (!byHeight.TryGetValue(key, out var list)) byHeight[key] = list = new List<TextMeshPro>();
+            list.Add(b.label);
+        }
+        foreach (var list in byHeight.Values) SameFontSize(list);
+        SameFontSize(stepTextList);
 
         panel.gameObject.SetActive(false);
     }
+
+    // auto-size each text once, then give all of them the smallest size so they match
+    static void SameFontSize(List<TextMeshPro> texts)
+    {
+        float min = float.MaxValue;
+        foreach (var t in texts) { t.ForceMeshUpdate(); min = Mathf.Min(min, t.fontSize); }
+        foreach (var t in texts) { t.enableAutoSizing = false; t.fontSize = min; }
+    }
+
+    // the after-talk page is small so it doesn't hide the hall and the results
+    Vector2 PanelSizeFor(Page p) => p == Page.AfterTalk ? new Vector2(panelSize.x * 0.62f, panelSize.y * 0.5f) : panelSize;
 
     Transform NewPage(Page p)
     {
@@ -313,6 +337,11 @@ public class StartMenu : MonoBehaviour
         keyboardMode = false;
         hovered = null;
         if (p == Page.Hidden) { laser.enabled = false; cursor.gameObject.SetActive(false); return; }
+
+        Vector2 ps = PanelSizeFor(p);
+        background.localScale = new Vector3(ps.x, ps.y, 0.02f);
+        accentLine.localScale = new Vector3(ps.x, 0.012f, 0.002f);
+        accentLine.localPosition = new Vector3(0f, ps.y / 2f - 0.006f, -0.011f);
 
         if (wasHidden) PlaceInFrontOfSpeaker(p == Page.AfterTalk ? 0.25f : 0f);
         popTimer = 0f;
