@@ -8,7 +8,10 @@ using UnityEngine.InputSystem;
 /// Q&A practice after the talk (real talks end with questions, and they are often the scariest part).
 /// When the speaker presses B, AudienceManager switches to the Questions state instead of applause:
 ///   1. someone near the front "raises a hand": a glowing "?" bubble above their head, and a murmur
-///   2. a question card appears in front of the speaker
+///   2. a question card appears in front of the speaker. Questions come, in this order, from:
+///        - your own questions: lines starting with "?" in the speech file (e.g. "? Why VR?")
+///        - your talk's sections: "You talked about 'Main idea'. Can you give an example?"
+///        - general questions that fit any talk
 ///   3. we measure how long the speaker thinks before answering and how long the answer is
 ///   4. B (or F2) = done, next question. After the last one the audience applauds.
 /// The number of questions is set in the menu (Settings > Questions). Setup: none (creates itself).
@@ -95,9 +98,7 @@ public class QuestionTime : MonoBehaviour
 
     IEnumerator Run()
     {
-        // pick questions in random order
-        var pool = new List<string>(questions);
-        for (int i = pool.Count - 1; i > 0; i--) { int j = Random.Range(0, i + 1); (pool[i], pool[j]) = (pool[j], pool[i]); }
+        var pool = BuildQuestions();
         int count = Mathf.Min(audience.QuestionCount, pool.Count);
         yield return new WaitForSeconds(0.8f);   // nobody asks in the very same second
 
@@ -144,6 +145,44 @@ public class QuestionTime : MonoBehaviour
             yield return new WaitForSeconds(0.6f);
         }
         audience.FinishQuestions();
+    }
+
+    // own questions first, then questions about the sections of the talk, then general ones
+    List<string> BuildQuestions()
+    {
+        var own = new List<string>();
+        var topical = new List<string>();
+        var board = FindFirstObjectByType<TeleprompterBoard>(FindObjectsInactive.Include);
+        if (board != null)
+        {
+            own.AddRange(board.OwnQuestions());
+            string[] templates =
+            {
+                "You talked about '{0}'. Can you explain it in more detail?",
+                "Can you give a concrete example for '{0}'?",
+                "Why is '{0}' important for your audience?",
+                "What is the hardest part of '{0}'?",
+            };
+            foreach (string title in board.SectionTitles())
+            {
+                string t = title.ToLower();
+                if (t.Contains("intro") || t.Contains("conclusion") || t.Contains("thank") || t.Contains("summary")) continue;
+                topical.Add(string.Format(templates[Random.Range(0, templates.Length)], title));
+            }
+        }
+        Shuffle(own); Shuffle(topical);
+        var general = new List<string>(questions);
+        Shuffle(general);
+        var all = new List<string>();
+        all.AddRange(own);
+        all.AddRange(topical);
+        all.AddRange(general);
+        return all;
+    }
+
+    static void Shuffle(List<string> list)
+    {
+        for (int i = list.Count - 1; i > 0; i--) { int j = Random.Range(0, i + 1); (list[i], list[j]) = (list[j], list[i]); }
     }
 
     /// <summary>One short tip about the Q&A for the report, or null.</summary>

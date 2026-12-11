@@ -9,3 +9,5 @@ Explain your solution in 2-3 sentences.
 One concrete example the audience can imagine.
 # Conclusion
 Repeat the main idea. Thank the audience.
+? Why did you choose this topic?
+? What would you do differently next time?
