@@ -27,6 +27,12 @@ public class GazeTracker
     readonly float[] lookSeconds = new float[5];
     readonly float[] sinceLook = new float[3];
     readonly Dictionary<Component, Zone> memberZone = new Dictionary<Component, Zone>();
+    readonly List<Component> seated = new List<Component>();          // members in this talk
+    readonly List<float> seatYaw = new List<float>();                   // their angle from the speaker
+    readonly List<float> seatSeconds = new List<float>();               // how long the speaker looked at them
+
+    /// <summary>Half-width of the "eye contact cone": a person within this many degrees of the head direction is looked at.</summary>
+    public float ConeDegrees = 12f;
     Vector3 forward = Vector3.forward;      // speaker -> centre of the audience (flat)
     float minAngle = -30f, maxAngle = 30f;
 
@@ -36,9 +42,11 @@ public class GazeTracker
         System.Array.Clear(lookSeconds, 0, lookSeconds.Length);
         System.Array.Clear(sinceLook, 0, sinceLook.Length);
         memberZone.Clear();
+        seated.Clear(); seatYaw.Clear(); seatSeconds.Clear();
         Current = Zone.Away;
         if (members.Count == 0) return;
 
+        SpeakerPosition = headPos;
         Vector3 centre = Vector3.zero;
         foreach (var m in members) centre += m.transform.position;
         centre /= members.Count;
@@ -54,7 +62,11 @@ public class GazeTracker
             maxAngle = Mathf.Max(maxAngle, angles[i]);
         }
         if (maxAngle - minAngle < 10f) { minAngle -= 5f; maxAngle += 5f; }   // tiny audience
-        for (int i = 0; i < members.Count; i++) memberZone[members[i]] = ZoneForYaw(angles[i]);
+        for (int i = 0; i < members.Count; i++)
+        {
+            memberZone[members[i]] = ZoneForYaw(angles[i]);
+            seated.Add(members[i]); seatYaw.Add(angles[i]); seatSeconds.Add(0f);
+        }
     }
 
     /// <summary>Call every frame during the talk with the direction the speaker's head points.</summary>
@@ -62,6 +74,12 @@ public class GazeTracker
     {
         Current = Classify(headForward);
         lookSeconds[(int)Current] += dt;
+        if (Current <= Zone.Right)
+        {
+            float yaw = SignedYaw(headForward);
+            for (int i = 0; i < seated.Count; i++)
+                if (Mathf.Abs(Mathf.DeltaAngle(yaw, seatYaw[i])) < ConeDegrees) seatSeconds[i] += dt;
+        }
         for (int z = 0; z < 3; z++)
             sinceLook[z] = (int)Current == z ? 0f : sinceLook[z] + dt;
     }
@@ -98,6 +116,14 @@ public class GazeTracker
     }
 
     public float Seconds(Zone z) => lookSeconds[(int)z];
+
+    /// <summary>The audience members of the last talk and how many seconds each got eye contact (for the attention map).</summary>
+    public IReadOnlyList<Component> Seated => seated;
+    public float SecondsLookedAt(int seatIndex) => seatSeconds[seatIndex];
+
+    /// <summary>Direction from the speaker to the middle of the audience (flat), used to draw the map.</summary>
+    public Vector3 AudienceForward => forward;
+    public Vector3 SpeakerPosition { get; private set; }
 
     /// <summary>Seconds since the speaker last looked at this audience zone.</summary>
     public float SecondsSinceLook(Zone z) => z <= Zone.Right ? sinceLook[(int)z] : 0f;
