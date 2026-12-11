@@ -57,6 +57,14 @@ public class AudienceManager : MonoBehaviour
 
     public event Action<State> StateChanged;
 
+    // ---- voice feedback (from MicInput.Voice) ----
+    public VoiceAnalyzer Voice => mic != null ? mic.Voice : null;
+    public float WordsPerMinute => Voice != null ? Voice.WordsPerMinute(SessionSeconds) : 0f;
+    public string PaceLabel => WordsPerMinute <= 0f ? "-" : WordsPerMinute < 105f ? "Slow" : WordsPerMinute > 175f ? "Fast" : "Good";
+    public string VarietyLabel => Voice == null || Voice.PitchSamples < 30 ? "-" : Voice.PitchVariety < 1.8f ? "Flat" : "Lively";
+    public string VolumeLabel => Voice == null || Voice.VoicedSeconds < 3f || mic == null ? "-"
+        : Voice.SpeakingLevel < mic.SpeakThreshold * 2f ? "Quiet" : "Good";
+
     /// <summary>Where the speaker looks (Left / Center / Right / Notes / Away) and the eye contact score.</summary>
     public GazeTracker Gaze { get; } = new GazeTracker();
 
@@ -131,6 +139,7 @@ public class AudienceManager : MonoBehaviour
         foreach (var m in members) if (IsVisible(m)) visible.Add((Component)m);
         Vector3 head = Camera.main != null ? Camera.main.transform.position : transform.position;
         Gaze.Begin(head, visible);
+        if (mic != null) mic.BeginAnalysis();
 
         SetState(State.Listening);
     }
@@ -139,6 +148,7 @@ public class AudienceManager : MonoBehaviour
     {
         if (Current != State.Listening) return;
         SetState(State.Applause);
+        if (mic != null) mic.EndAnalysis();
         foreach (var m in members)
             if (IsVisible(m)) m.Applaud(UnityEngine.Random.Range(0f, 0.6f));
     }

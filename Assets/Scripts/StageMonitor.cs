@@ -186,6 +186,11 @@ public class StageMonitor : MonoBehaviour
             return $"Tip: look up more. You looked at the audience only {Mathf.RoundToInt(gaze.LookingAtAudience * 100f)}% of the time.";
         if (gaze.AudienceShare(gaze.Weakest) < 0.15f)
             return $"Tip: look at the {LookName(gaze.Weakest).ToLower()} side more. It got only {Mathf.RoundToInt(gaze.AudienceShare(gaze.Weakest) * 100f)}% of your eye contact.";
+        float wpm = audience.WordsPerMinute;
+        if (audience.PaceLabel == "Fast") return $"Tip: slow down a little (~{wpm:0} words/min). Aim for 120-160.";
+        if (audience.PaceLabel == "Slow") return $"Tip: speed up a little (~{wpm:0} words/min). Aim for 120-160.";
+        if (audience.VarietyLabel == "Flat") return "Tip: your voice sounded flat. Go up and down in tone on key words.";
+        if (audience.VolumeLabel == "Quiet") return "Tip: speak louder, so the back row can hear you.";
         if (audience.LongPauses > 2) return "Tip: avoid long silences. Keep a note ready for the next point.";
         if (audience.GoodPauses / minutes < 2f) return "Tip: use more short pauses (1-2 s) after key points.";
         if (avg < 0.6f) return "Tip: vary your pace and pause between ideas.";

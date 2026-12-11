@@ -21,6 +21,24 @@ public class MicInput : MonoBehaviour
     public bool IsSpeaking { get; private set; }
     public bool HasDevice => clip != null;
 
+    /// <summary>Pace, pitch variety and volume of the current talk (see VoiceAnalyzer).</summary>
+    public VoiceAnalyzer Voice { get; private set; }
+    public float SpeakThreshold => speakThreshold;
+
+    bool analyzing;
+    int lastPos;
+    float[] hopBuffer;
+
+    /// <summary>Start measuring the voice from now (called when a talk starts).</summary>
+    public void BeginAnalysis()
+    {
+        analyzing = true;
+        Voice?.Reset();
+        if (clip != null) lastPos = Microphone.GetPosition(device);
+    }
+
+    public void EndAnalysis() => analyzing = false;
+
     AudioClip clip;
     string device;
     float[] buffer;
@@ -39,6 +57,7 @@ public class MicInput : MonoBehaviour
     void Update()
     {
         if (clip == null) { TryStartMic(); return; }
+        FeedAnalyzer();
 
         int pos = Microphone.GetPosition(device) - sampleWindow;
         if (pos < 0) return;
@@ -60,6 +79,22 @@ public class MicInput : MonoBehaviour
         }
     }
 
+    // give the analyzer every new 10 ms piece of audio since the last frame
+    void FeedAnalyzer()
+    {
+        int micPos = Microphone.GetPosition(device);
+        int total = clip.samples;
+        int available = (micPos - lastPos + total) % total;
+        if (!analyzing || available > total / 2) { lastPos = micPos; return; }   // not needed, or we fell far behind
+        while (available >= hopBuffer.Length)
+        {
+            clip.GetData(hopBuffer, lastPos);          // wraps around the looping clip by itself
+            Voice.ProcessHop(hopBuffer, IsSpeaking, speakThreshold);
+            lastPos = (lastPos + hopBuffer.Length) % total;
+            available -= hopBuffer.Length;
+        }
+    }
+
     void TryStartMic()
     {
 #if UNITY_ANDROID
@@ -68,6 +103,9 @@ public class MicInput : MonoBehaviour
         if (Microphone.devices.Length == 0) return;
         device = Microphone.devices[0];
         clip = Microphone.Start(device, true, 10, sampleRate);
+        Voice = new VoiceAnalyzer(clip.frequency);     // the real rate can differ from the requested one
+        hopBuffer = new float[Voice.HopSize];
+        lastPos = Microphone.GetPosition(device);
     }
 
     void OnDisable()
