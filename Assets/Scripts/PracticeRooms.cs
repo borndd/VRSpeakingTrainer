@@ -195,7 +195,8 @@ public class PracticeRooms : MonoBehaviour
         foreach (var k in kit)
         {
             k.t.gameObject.SetActive(room != Room.Campus);
-            k.t.SetPositionAndRotation(spot + facing * k.pos, facing * k.rot);
+            Vector3 local = KitSpot(room, k.pos);
+            k.t.SetPositionAndRotation(spot + facing * local, facing * k.rot);
         }
 
         // move the player: turn to face the room, then stand on the spot
@@ -213,6 +214,23 @@ public class PracticeRooms : MonoBehaviour
         blink.SetActive(false);
         moving = false;
         RoomChanged?.Invoke(room);
+    }
+
+    // where the monitor (left, x < 0) and notes board (right) stand in each room, relative to the speaker.
+    // The hall's own layout (1.8 m ahead) is used unless a room needs them closer.
+    static Vector3 KitSpot(Room room, Vector3 hallSpot)
+    {
+        float side = hallSpot.x < 0f ? -1f : 1f;
+        switch (room)
+        {
+            case Room.Interview:
+                // close and low, so you look over them at the interviewers behind the table
+                return new Vector3(side * 0.75f, hallSpot.y - 0.25f, 1.0f);
+            case Room.Classroom:
+                return new Vector3(side * 0.95f, hallSpot.y, 1.5f);
+            default:
+                return hallSpot;
+        }
     }
 
     Transform GetRoot(Room room)
