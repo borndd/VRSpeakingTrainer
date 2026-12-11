@@ -85,6 +85,7 @@ public class PracticeRooms : MonoBehaviour
         public float fogDensity, sunIntensity;
         public bool fogOn, sunOn;
         public FogMode fogMode;
+        public float reflections;
     }
 
     // ---------- setup ----------
@@ -238,7 +239,7 @@ public class PracticeRooms : MonoBehaviour
         mode = RenderSettings.ambientMode,
         sky = RenderSettings.ambientSkyColor, equator = RenderSettings.ambientEquatorColor,
         ground = RenderSettings.ambientGroundColor, ambient = RenderSettings.ambientLight,
-        fog = RenderSettings.fogColor, fogDensity = RenderSettings.fogDensity, fogOn = RenderSettings.fog, fogMode = RenderSettings.fogMode,
+        fog = RenderSettings.fogColor, fogDensity = RenderSettings.fogDensity, fogOn = RenderSettings.fog, fogMode = RenderSettings.fogMode, reflections = RenderSettings.reflectionIntensity,
         sunOn = sun != null && sun.enabled, sunIntensity = sun != null ? sun.intensity : 1f,
     };
 
@@ -250,7 +251,7 @@ public class PracticeRooms : MonoBehaviour
             RenderSettings.ambientMode = h.mode;
             RenderSettings.ambientSkyColor = h.sky; RenderSettings.ambientEquatorColor = h.equator; RenderSettings.ambientGroundColor = h.ground;
             RenderSettings.ambientLight = h.ambient;
-            RenderSettings.fog = h.fogOn; RenderSettings.fogColor = h.fog; RenderSettings.fogDensity = h.fogDensity; RenderSettings.fogMode = h.fogMode;
+            RenderSettings.fog = h.fogOn; RenderSettings.fogColor = h.fog; RenderSettings.fogDensity = h.fogDensity; RenderSettings.fogMode = h.fogMode; RenderSettings.reflectionIntensity = h.reflections;
             if (sun != null) { sun.enabled = h.sunOn; sun.intensity = h.sunIntensity; }
             SetSound(0f, 1f, 4f);
             return;
@@ -258,6 +259,8 @@ public class PracticeRooms : MonoBehaviour
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
+        // shiny things indoors reflected the blue outdoor sky; keep that for the campus only
+        RenderSettings.reflectionIntensity = room == Room.Campus ? 1f : room == Room.Stage ? 0.1f : 0.2f;
         switch (room)
         {
             case Room.Campus:
@@ -267,20 +270,20 @@ public class PracticeRooms : MonoBehaviour
                 SetSound(0.5f, 0f, 0f);
                 break;
             case Room.Classroom:
-                Trilight(new Color(0.85f, 0.86f, 0.88f), new Color(0.70f, 0.68f, 0.64f), new Color(0.40f, 0.36f, 0.32f));
-                Fog(new Color(0.80f, 0.82f, 0.85f), 0.01f);
+                Trilight(new Color(0.78f, 0.76f, 0.72f), new Color(0.60f, 0.56f, 0.50f), new Color(0.34f, 0.30f, 0.26f));
+                Fog(new Color(0.80f, 0.78f, 0.74f), 0.003f);
                 Sun(false, 0f);
                 SetSound(0f, 0.7f, 2.5f);
                 break;
             case Room.Interview:
-                Trilight(new Color(0.78f, 0.78f, 0.80f), new Color(0.62f, 0.58f, 0.54f), new Color(0.35f, 0.30f, 0.27f));
-                Fog(new Color(0.7f, 0.7f, 0.72f), 0.01f);
+                Trilight(new Color(0.72f, 0.70f, 0.66f), new Color(0.56f, 0.52f, 0.47f), new Color(0.32f, 0.28f, 0.24f));
+                Fog(new Color(0.7f, 0.68f, 0.65f), 0.003f);
                 Sun(false, 0f);
                 SetSound(0f, 0.5f, 2f);
                 break;
             case Room.Stage:
                 Trilight(new Color(0.12f, 0.12f, 0.18f), new Color(0.08f, 0.07f, 0.10f), new Color(0.04f, 0.04f, 0.05f));
-                Fog(new Color(0.02f, 0.02f, 0.04f), 0.035f);
+                Fog(new Color(0.02f, 0.02f, 0.04f), 0.02f);
                 Sun(false, 0f);
                 SetSound(0f, 1.2f, 7f);
                 break;
@@ -426,21 +429,21 @@ public class PracticeRooms : MonoBehaviour
         var metal = RoomKit.Lit(new Color(0.25f, 0.27f, 0.30f), 0.5f, 0.6f);
         var lamp = RoomKit.Glow(new Color(1f, 0.98f, 0.92f));
 
-        RoomKit.Shell(r, new Vector3(0f, 0f, 3.2f), new Vector3(10f, 3.2f, 10f), floor, wall, ceiling);
+        RoomKit.Shell(r, new Vector3(0f, 0f, 3.7f), new Vector3(10f, 3.2f, 11f), floor, wall, ceiling);
         RoomKit.Box(r, "Whiteboard", new Vector3(0f, 1.6f, -1.72f), new Vector3(3.6f, 1.2f, 0.04f), RoomKit.Glow(new Color(0.96f, 0.96f, 0.96f)));
         RoomKit.Box(r, "Board frame", new Vector3(0f, 1.6f, -1.70f), new Vector3(3.7f, 1.3f, 0.02f), metal);
         RoomKit.Text(r, "Today: Presentations", new Vector3(0f, 1.95f, -1.68f), new Vector2(3f, 0.3f), new Color(0.15f, 0.25f, 0.55f), 180f);   // faces the students
         // windows along the right wall (daylight)
-        for (int i = 0; i < 3; i++)
-            RoomKit.Box(r, "Window", new Vector3(4.94f, 1.7f, 0.5f + i * 3f), new Vector3(0.05f, 1.6f, 2.2f), RoomKit.Glow(new Color(0.80f, 0.90f, 1f)));
+        for (int i = 0; i < 4; i++)
+            RoomKit.Box(r, "Window", new Vector3(4.94f, 1.7f, 0.2f + i * 2.6f), new Vector3(0.05f, 1.6f, 1.9f), RoomKit.Glow(new Color(0.80f, 0.90f, 1f)));
         RoomKit.PointLight(r, new Vector3(3.5f, 2f, 3.5f), new Color(0.85f, 0.92f, 1f), 1.5f, 9f);
         // ceiling lamps
         for (int x = -1; x <= 1; x++)
-            for (int z = 0; z < 2; z++)
+            for (int z = 0; z < 3; z++)
             {
-                RoomKit.Box(r, "Ceiling lamp", new Vector3(x * 3f, 3.17f, 1.8f + z * 3.5f), new Vector3(1.2f, 0.04f, 0.4f), lamp);
+                RoomKit.Box(r, "Ceiling lamp", new Vector3(x * 3f, 3.17f, 1.5f + z * 2.8f), new Vector3(1.2f, 0.04f, 0.4f), lamp);
             }
-        RoomKit.PointLight(r, new Vector3(0f, 2.9f, 3f), new Color(1f, 0.97f, 0.9f), 1.6f, 10f);
+        RoomKit.PointLight(r, new Vector3(0f, 2.9f, 4f), new Color(1f, 0.95f, 0.85f), 1.4f, 11f);
         RoomKit.Plant(r, new Vector3(-4.3f, 0f, -1.2f));
         // the teacher's desk behind the speaker, at the side
         RoomKit.Box(r, "Teacher desk", new Vector3(-2.8f, 0.38f, -0.9f), new Vector3(1.4f, 0.76f, 0.7f), wood);
@@ -449,7 +452,7 @@ public class PracticeRooms : MonoBehaviour
         for (int row = 0; row < 3; row++)
             for (int col = 0; col < 4; col++)
             {
-                float x = -2.7f + col * 1.8f, z = 3f + row * 1.6f;
+                float x = -2.7f + col * 1.8f, z = 4.3f + row * 1.6f;   // first desk ~3.7 m away: room for the monitor
                 RoomKit.Box(r, "Desk", new Vector3(x, 0.72f, z - 0.62f), new Vector3(1.0f, 0.04f, 0.5f), wood);
                 RoomKit.Box(r, "Desk leg", new Vector3(x, 0.36f, z - 0.62f), new Vector3(0.06f, 0.72f, 0.06f), metal);
                 Seat(Room.Classroom, new Vector3(x, 0f, z));
@@ -463,26 +466,29 @@ public class PracticeRooms : MonoBehaviour
         var wall = RoomKit.Lit(new Color(0.83f, 0.81f, 0.77f), 0.1f);
         var accent = RoomKit.Lit(new Color(0.22f, 0.30f, 0.40f), 0.2f);
         var ceiling = RoomKit.Lit(new Color(0.93f, 0.93f, 0.93f), 0.05f);
-        var tableTop = RoomKit.Lit(new Color(0.30f, 0.22f, 0.16f), 0.6f);
-        var metal = RoomKit.Lit(new Color(0.75f, 0.76f, 0.78f), 0.7f, 0.8f);
+        var tableTop = RoomKit.Lit(new Color(0.36f, 0.25f, 0.17f), 0.25f);
+        var metal = RoomKit.Lit(new Color(0.65f, 0.66f, 0.68f), 0.35f, 0.6f);
 
         RoomKit.Shell(r, new Vector3(0f, 0f, 1.5f), new Vector3(7f, 2.9f, 7f), floor, wall, ceiling);
         RoomKit.Box(r, "Accent wall", new Vector3(0f, 1.45f, 4.94f), new Vector3(7f, 2.9f, 0.05f), accent);
         RoomKit.Text(r, "INTERVIEW", new Vector3(0f, 2.2f, 4.9f), new Vector2(3f, 0.35f), new Color(0.85f, 0.88f, 0.95f), 0f);
         RoomKit.Box(r, "Window", new Vector3(-3.44f, 1.6f, 1.5f), new Vector3(0.05f, 1.4f, 3f), RoomKit.Glow(new Color(0.78f, 0.86f, 0.95f)));
         RoomKit.PointLight(r, new Vector3(-2.5f, 2f, 1.5f), new Color(0.85f, 0.9f, 1f), 1.2f, 7f);
-        RoomKit.PointLight(r, new Vector3(0f, 2.6f, 1.8f), new Color(1f, 0.96f, 0.9f), 1.5f, 8f);
-        RoomKit.Box(r, "Ceiling lamp", new Vector3(0f, 2.87f, 1.8f), new Vector3(1.6f, 0.04f, 0.5f), RoomKit.Glow(new Color(1f, 0.98f, 0.92f)));
+        RoomKit.PointLight(r, new Vector3(0f, 2.6f, 2.4f), new Color(1f, 0.94f, 0.84f), 1.5f, 8f);
+        RoomKit.Box(r, "Ceiling lamp", new Vector3(0f, 2.87f, 2.4f), new Vector3(1.6f, 0.04f, 0.5f), RoomKit.Glow(new Color(1f, 0.98f, 0.92f)));
 
         // the interview table between you and the panel
-        RoomKit.Box(r, "Table", new Vector3(0f, 0.74f, 1.75f), new Vector3(2.6f, 0.05f, 0.9f), tableTop);
-        RoomKit.Box(r, "Table leg L", new Vector3(-1.2f, 0.37f, 1.75f), new Vector3(0.06f, 0.74f, 0.8f), metal);
-        RoomKit.Box(r, "Table leg R", new Vector3(1.2f, 0.37f, 1.75f), new Vector3(0.06f, 0.74f, 0.8f), metal);
+        // (2.5 m away, so your monitor and notes board stand in front of it)
+        RoomKit.Box(r, "Table", new Vector3(0f, 0.74f, 2.5f), new Vector3(2.6f, 0.05f, 0.9f), tableTop);
+        RoomKit.Box(r, "Table front", new Vector3(0f, 0.45f, 2.07f), new Vector3(2.6f, 0.55f, 0.03f), tableTop);   // modesty panel
+        RoomKit.Box(r, "Table leg L", new Vector3(-1.2f, 0.37f, 2.5f), new Vector3(0.06f, 0.74f, 0.8f), metal);
+        RoomKit.Box(r, "Table leg R", new Vector3(1.2f, 0.37f, 2.5f), new Vector3(0.06f, 0.74f, 0.8f), metal);
         for (int i = -1; i <= 1; i++)
         {
-            RoomKit.Box(r, "Papers", new Vector3(i * 0.8f, 0.775f, 1.6f), new Vector3(0.21f, 0.01f, 0.3f), RoomKit.Lit(Color.white, 0.1f));
-            RoomKit.Shape(PrimitiveType.Cylinder, r, "Glass", new Vector3(i * 0.8f + 0.25f, 0.83f, 1.5f), new Vector3(0.07f, 0.06f, 0.07f), RoomKit.Lit(new Color(0.7f, 0.85f, 0.95f), 0.95f));
-            Seat(Room.Interview, new Vector3(i * 0.85f, 0f, 2.45f));
+            RoomKit.Box(r, "Papers", new Vector3(i * 0.8f, 0.775f, 2.35f), new Vector3(0.21f, 0.01f, 0.3f), RoomKit.Lit(new Color(0.95f, 0.94f, 0.9f), 0.05f), i * 8f);
+            RoomKit.Shape(PrimitiveType.Cylinder, r, "Glass", new Vector3(i * 0.8f + 0.25f, 0.83f, 2.25f), new Vector3(0.07f, 0.06f, 0.07f), RoomKit.Lit(new Color(0.75f, 0.82f, 0.85f), 0.4f));
+            RoomKit.Box(r, "Laptop", new Vector3(i * 0.8f - 0.25f, 0.78f, 2.55f), new Vector3(0.32f, 0.02f, 0.22f), RoomKit.Lit(new Color(0.2f, 0.2f, 0.22f), 0.3f, 0.5f));
+            Seat(Room.Interview, new Vector3(i * 0.85f, 0f, 3.2f));
         }
         RoomKit.Plant(r, new Vector3(2.9f, 0f, 4.3f));
         RoomKit.Plant(r, new Vector3(-2.9f, 0f, 4.3f));

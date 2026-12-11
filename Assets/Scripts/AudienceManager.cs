@@ -124,6 +124,7 @@ public class AudienceManager : MonoBehaviour
         sorted.RemoveAll(m => !(m is Component c) || c == null || !InRoom(m));   // only people in this room
         sorted.Sort((a, b) => Dist(a, from).CompareTo(Dist(b, from)));
         int keep = Mathf.CeilToInt(sorted.Count * Mathf.Clamp01(fraction));
+        keep = Mathf.Max(keep, Mathf.Min(3, sorted.Count));     // never fewer than 3 (a whole interview panel)
         for (int i = 0; i < sorted.Count; i++)
             ((Component)sorted[i]).gameObject.SetActive(i < keep);
     }
