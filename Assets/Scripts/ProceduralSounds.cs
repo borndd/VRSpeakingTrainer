@@ -142,6 +142,50 @@ public static class ProceduralSounds
         return Normalize(x, 0.9f);
     }
 
+    /// <summary>Outdoor air: soft wind noise that rises and falls slowly, loops seamlessly.</summary>
+    public static float[] Wind(float seconds = 8f)
+    {
+        var rnd = new Random(21);
+        int n = (int)(seconds * Rate), fade = Rate;
+        var raw = new float[n + fade];
+        float lp = 0f, lp2 = 0f;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            float t = i / (float)Rate;
+            float gust = 0.6f + 0.4f * (float)Math.Sin(t * 0.7) * (float)Math.Sin(t * 0.23 + 1.3);
+            lp += ((float)(rnd.NextDouble() * 2 - 1) - lp) * 0.03f;
+            lp2 += (lp - lp2) * 0.2f;
+            raw[i] = lp2 * gust;
+        }
+        var x = new float[n];
+        for (int i = 0; i < n; i++) x[i] = raw[i];
+        for (int i = 0; i < fade; i++) { float a = i / (float)fade; x[i] = raw[i] * a + raw[n + i] * (1f - a); }
+        return Normalize(x, 0.3f);
+    }
+
+    /// <summary>A little bird: a few quick chirps sweeping up and down in pitch.</summary>
+    public static float[] Bird(int seed)
+    {
+        var rnd = new Random(seed);
+        int chirps = 2 + rnd.Next(4);
+        float gap = 0.09f + (float)rnd.NextDouble() * 0.08f, len = 0.06f + (float)rnd.NextDouble() * 0.05f;
+        float baseF = 2600f + (float)rnd.NextDouble() * 1800f, sweep = 600f + (float)rnd.NextDouble() * 1400f;
+        int n = (int)((chirps * (len + gap) + 0.1f) * Rate);
+        var x = new float[n];
+        double phase = 0;
+        for (int i = 0; i < n; i++)
+        {
+            float t = i / (float)Rate;
+            float local = t % (len + gap);
+            if (t > chirps * (len + gap) || local > len) continue;
+            float k = local / len;
+            double f = baseF + sweep * Math.Sin(Math.PI * k);
+            phase += 2 * Math.PI * f / Rate;
+            x[i] = (float)Math.Sin(phase) * (float)Math.Sin(Math.PI * k);
+        }
+        return Normalize(x, 0.35f);
+    }
+
     public static float[] Click() => Tone(new[] { 1100f }, 0.06f, 70f, 0.25f);
     public static float[] Tick() => Tone(new[] { 880f }, 0.12f, 30f, 0.35f);
     public static float[] Go() => Tone(new[] { 880f, 1320f }, 0.7f, 6f, 0.4f);

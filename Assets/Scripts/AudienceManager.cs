@@ -121,7 +121,7 @@ public class AudienceManager : MonoBehaviour
     {
         Vector3 from = Camera.main != null ? Camera.main.transform.position : transform.position;
         var sorted = new List<IAudienceMember>(members);
-        sorted.RemoveAll(m => !(m is Component c) || c == null);
+        sorted.RemoveAll(m => !(m is Component c) || c == null || !InRoom(m));   // only people in this room
         sorted.Sort((a, b) => Dist(a, from).CompareTo(Dist(b, from)));
         int keep = Mathf.CeilToInt(sorted.Count * Mathf.Clamp01(fraction));
         for (int i = 0; i < sorted.Count; i++)
@@ -133,11 +133,20 @@ public class AudienceManager : MonoBehaviour
     // hidden members (small audience) must not murmur or clap
     static bool IsVisible(IAudienceMember m) => m is Component c && c != null && c.gameObject.activeInHierarchy;
 
+    /// <summary>Which members belong to the current room (set by PracticeRooms). Null = everyone.</summary>
+    public Func<Component, bool> MemberFilter { get; set; }
+
+    /// <summary>True while the player is outside (campus): talks can't start.</summary>
+    public bool Locked { get; set; }
+
+    bool InRoom(IAudienceMember m) => MemberFilter == null || (m is Component c && c != null && MemberFilter(c));
+
     public void Register(IAudienceMember m) { if (m != null && !members.Contains(m)) members.Add(m); }
     public void Unregister(IAudienceMember m) => members.Remove(m);
 
     public void StartSession()
     {
+        if (Locked) return;
         Engagement = target = 0.7f;
         silenceTimer = speakTimer = 0f;
         SessionSeconds = engagementSum = 0f;

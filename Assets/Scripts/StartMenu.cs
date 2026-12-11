@@ -7,6 +7,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.XR;
 
 // Floating menu panel in front of the speaker. Pages:
+//   CAMPUS    : outside the building - choose a room (classroom, interview, lecture hall, main stage)
 //   HOME      : what the app is + how it works in 3 steps + Start / Settings / Controls
 //   SETTINGS  : audience mood, audience size, talk length, notes board (saved between launches)
 //   CONTROLS  : controller buttons and two speaking tips
@@ -34,7 +35,7 @@ public class StartMenu : MonoBehaviour
     [SerializeField] float distance = 1.6f;                      // metres in front of the speaker
     [SerializeField] Vector2 panelSize = new Vector2(1.3f, 0.82f);
 
-    enum Page { Hidden, Home, Settings, Help, Countdown, AfterTalk, Progress, WarmUp, Badges, Map }
+    enum Page { Hidden, Home, Settings, Help, Countdown, AfterTalk, Progress, WarmUp, Badges, Map, Campus }
 
     // look (same palette as StageMonitor)
     static readonly Color PanelColor = new Color(0.05f, 0.07f, 0.12f);
@@ -204,11 +205,22 @@ public class StartMenu : MonoBehaviour
         _ = SoundBank.Click; _ = SoundBank.Tick; _ = SoundBank.Go; _ = SoundBank.Success;   // generate now, not on first click
 
         audience.StateChanged += OnSessionState;
+        if (PracticeRooms.Instance != null) PracticeRooms.Instance.RoomChanged += OnRoomChanged;
         StartCoroutine(ShowFirstTime());
+    }
+
+    // arrived in another room: show the right page right in front of you
+    void OnRoomChanged(PracticeRooms.Room room)
+    {
+        if (panel == null) return;
+        ApplySettings();
+        SetPage(Page.Hidden);
+        SetPage(room == PracticeRooms.Room.Campus ? Page.Campus : Page.Home);
     }
 
     void OnDestroy()
     {
+        if (PracticeRooms.Instance != null) PracticeRooms.Instance.RoomChanged -= OnRoomChanged;
         if (audience != null) audience.StateChanged -= OnSessionState;
     }
 
@@ -217,7 +229,9 @@ public class StartMenu : MonoBehaviour
     {
         yield return new WaitForSeconds(0.6f);
         ApplySettings();                 // audience members have registered by now
-        SetPage(Page.Home);
+        bool outside = PracticeRooms.Instance != null && PracticeRooms.Instance.Current == PracticeRooms.Room.Campus;
+        SetPage(Page.Hidden);
+        SetPage(outside ? Page.Campus : Page.Home);
     }
 
     // ---------- building the panel ----------
@@ -255,9 +269,13 @@ public class StartMenu : MonoBehaviour
         summaryText = Txt(home, "", new Vector2(0f, -h * 0.11f), new Vector2(w * 0.85f, h * 0.05f), TextAlignmentOptions.Center, Grey);
         AddButton(Page.Home, home, "Start practice", new Vector2(-w * 0.1f, -h * 0.22f), new Vector2(w * 0.38f, h * 0.11f), StartColor, () => SetPage(Page.Countdown));
         AddButton(Page.Home, home, "Warm up", new Vector2(w * 0.2f, -h * 0.22f), new Vector2(w * 0.18f, h * 0.11f), ButtonColor, () => SetPage(Page.WarmUp));
-        AddButton(Page.Home, home, "Settings", new Vector2(-w * 0.23f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Settings));
-        AddButton(Page.Home, home, "Progress", new Vector2(0f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Progress));
-        AddButton(Page.Home, home, "Controls", new Vector2(w * 0.23f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Help));
+        AddButton(Page.Home, home, "Change room", new Vector2(-w * 0.33f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () =>
+        {
+            if (PracticeRooms.Instance != null) PracticeRooms.Instance.Enter(PracticeRooms.Room.Campus);
+        });
+        AddButton(Page.Home, home, "Settings", new Vector2(-w * 0.11f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Settings));
+        AddButton(Page.Home, home, "Progress", new Vector2(w * 0.11f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Progress));
+        AddButton(Page.Home, home, "Controls", new Vector2(w * 0.33f, -h * 0.36f), new Vector2(w * 0.2f, h * 0.08f), ButtonColor, () => SetPage(Page.Help));
         Txt(home, "by Diyorbek Ismoilov", new Vector2(w * 0.36f, -h * 0.455f), new Vector2(w * 0.25f, h * 0.035f), TextAlignmentOptions.Right, Grey);
 
         // SETTINGS
@@ -426,6 +444,27 @@ public class StartMenu : MonoBehaviour
         Txt(map, "You", new Vector2(0f, -h * 0.185f), new Vector2(w * 0.1f, h * 0.035f), TextAlignmentOptions.Center, Color.white);
         mapSummary = Txt(map, "", new Vector2(0f, -h * 0.30f), new Vector2(w * 0.85f, h * 0.05f), TextAlignmentOptions.Center, Color.white);
         AddButton(Page.Map, map, "Back to report", new Vector2(0f, -h * 0.40f), new Vector2(w * 0.28f, h * 0.08f), ButtonColor, () => SetPage(Page.AfterTalk));
+
+        // CAMPUS: choose a room
+        Transform campus = NewPage(Page.Campus);
+        Txt(campus, "Where do you want to practise?", new Vector2(0f, h * 0.38f), new Vector2(w * 0.9f, h * 0.1f), TextAlignmentOptions.Center, Color.white, FontStyles.Bold);
+        Txt(campus, "Point at a room and pull the trigger. Each room has its own audience and difficulty.", new Vector2(0f, h * 0.29f), new Vector2(w * 0.85f, h * 0.045f), TextAlignmentOptions.Center, Grey);
+        var roomTexts = new List<TextMeshPro>();
+        for (int i = 0; i < PracticeRooms.Choices.Length; i++)
+        {
+            var info = PracticeRooms.Choices[i];
+            float x = (i % 2 == 0 ? -1f : 1f) * w * 0.225f, y = i < 2 ? h * 0.10f : -h * 0.20f;
+            Box("RoomCard" + i, campus, new Vector3(x, y, ZCard), new Vector3(w * 0.42f, h * 0.26f, 0.004f), Mat(CardColor), false);
+            Color c = info.difficulty == "Hard" ? new Color(0.75f, 0.25f, 0.25f) : info.difficulty == "Easy" ? StartColor : new Color(0.25f, 0.45f, 0.75f);
+            var room = info.id;
+            AddButton(Page.Campus, campus, info.title, new Vector2(x, y + h * 0.06f), new Vector2(w * 0.36f, h * 0.09f), c, () =>
+            {
+                if (PracticeRooms.Instance != null) PracticeRooms.Instance.Enter(room);
+            });
+            roomTexts.Add(Txt(campus, info.description, new Vector2(x, y - h * 0.035f), new Vector2(w * 0.38f, h * 0.05f), TextAlignmentOptions.Center, Color.white));
+            Txt(campus, $"Audience: {info.people}   ·   {info.difficulty}", new Vector2(x, y - h * 0.09f), new Vector2(w * 0.38f, h * 0.035f), TextAlignmentOptions.Center, Grey);
+        }
+        SameFontSize(roomTexts);
 
         // same font size for texts of the same kind (auto-size alone makes long labels smaller)
         var byHeight = new Dictionary<int, List<TextMeshPro>>();
@@ -667,6 +706,7 @@ public class StartMenu : MonoBehaviour
                     wpm = a.WordsPerMinute,
                     goodPauses = a.GoodPauses,
                     longSilences = a.LongPauses,
+                    room = PracticeRooms.Instance != null ? PracticeRooms.Instance.CurrentTitle : "Lecture hall",
                 });
             reportBadge.text = newBest && sessions > 1 ? "New personal best!" : $"Session {sessions}";
             reportBadge.color = newBest && sessions > 1 ? Yellow : Grey;
@@ -1045,7 +1085,8 @@ public class StartMenu : MonoBehaviour
     {
         comfort = audience.IntensityIndex;   // X button may have changed it during the talk
         if (summaryText != null)
-            summaryText.text = $"Mood: {AudienceManager.IntensityNames[comfort]}   ·   Audience: {SizeNames[size]}   ·   Length: {LengthNames[length]}";
+            summaryText.text = (PracticeRooms.Instance != null ? $"Room: {PracticeRooms.Instance.CurrentTitle}   ·   " : "") +
+                $"Mood: {AudienceManager.IntensityNames[comfort]}   ·   Audience: {SizeNames[size]}   ·   Length: {LengthNames[length]}";
         if (moodHelpText != null) moodHelpText.text = MoodHelp[comfort];
     }
 

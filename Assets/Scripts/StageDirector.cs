@@ -32,6 +32,11 @@ public class StageDirector : MonoBehaviour
     public static int DistractionsHandled { get; private set; }
     public static event System.Action<string> DistractionHappened;   // for the live coach
 
+    /// <summary>Per-room settings, set by PracticeRooms.</summary>
+    public float SpotIntensity { get => spotIntensity; set => spotIntensity = value; }
+    public void SetRoomTone(float volume) { if (room != null) room.volume = volume; }
+
+    AudioSource room;
     Light spot;
     float nextCough, nextDistraction, distractionAt = -1f;
     bool distractionResolved = true;
@@ -50,7 +55,7 @@ public class StageDirector : MonoBehaviour
         if (audience == null) audience = FindFirstObjectByType<AudienceManager>();
         if (audience == null) { enabled = false; return; }
 
-        var room = gameObject.AddComponent<AudioSource>();
+        room = gameObject.AddComponent<AudioSource>();
         room.clip = SoundBank.RoomTone;
         room.loop = true;
         room.volume = roomToneVolume;

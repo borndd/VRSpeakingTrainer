@@ -20,6 +20,7 @@ public static class SessionHistory
         public float wpm;           // estimated words per minute (0 = unknown)
         public int goodPauses;
         public int longSilences;
+        public string room;         // where the talk was given
     }
 
     [Serializable]

@@ -8,7 +8,10 @@ using UnityEngine;
 /// </summary>
 public static class SoundBank
 {
-    static AudioClip[] claps, murmurs, coughs;
+    static AudioClip[] claps, murmurs, coughs, birds;
+    static AudioClip wind;
+    public static AudioClip[] Birds => birds ??= Many("Bird", 4, ProceduralSounds.Bird);
+    public static AudioClip Wind => wind ??= Make("Wind", ProceduralSounds.Wind());
     static AudioClip room, click, tick, go, success, ring, door;
 
     public static AudioClip[] Claps => claps ??= Many("Clapping", 6, s => ProceduralSounds.Clapping(s));
