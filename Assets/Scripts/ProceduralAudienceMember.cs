@@ -61,7 +61,7 @@ public class ProceduralAudienceMember : MonoBehaviour, IAudienceMember
         if (torso == null || head == null) return;
         if (speaker == null && Camera.main != null) speaker = Camera.main.transform; // XR camera = user's head
 
-        float target = manager != null ? Mathf.Clamp01((manager.Engagement + offset) * sensitivity) : 0.7f;
+        float target = manager != null ? Mathf.Clamp01((manager.EngagementFor(this) + offset) * sensitivity) : 0.7f;
         engagement = Mathf.Lerp(engagement, target, Time.deltaTime * 1.5f);
         float e = engagement;
         float t = Time.time + phase;

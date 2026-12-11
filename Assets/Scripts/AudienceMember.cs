@@ -59,7 +59,7 @@ public class AudienceMember : MonoBehaviour, IAudienceMember
     {
         if (speaker == null && Camera.main != null) speaker = Camera.main.transform; // XR camera = user's head
         if (manager == null) return;
-        float e = Mathf.Clamp01((manager.Engagement + offset) * sensitivity);
+        float e = Mathf.Clamp01((manager.EngagementFor(this) + offset) * sensitivity);
         anim.SetFloat(EngagementHash, e, 0.3f, Time.deltaTime);
     }
 

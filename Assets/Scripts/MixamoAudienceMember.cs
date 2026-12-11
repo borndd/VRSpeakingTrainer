@@ -97,7 +97,7 @@ public class MixamoAudienceMember : MonoBehaviour, IAudienceMember
 
             default: // Listening
                 if (Time.time < murmurUntil) return "Talking";
-                float e = Mathf.Clamp01((audience.Engagement + offset) * sensitivity);
+                float e = Mathf.Clamp01((audience.EngagementFor(this) + offset) * sensitivity);
                 if (bored && e > patience + hysteresis) bored = false;
                 else if (!bored && e < patience - hysteresis) bored = true;
                 return bored ? "Bored" : "Attentive";

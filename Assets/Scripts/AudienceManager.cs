@@ -35,6 +35,11 @@ public class AudienceManager : MonoBehaviour
     [SerializeField] float smoothing = 0.4f;       // how fast Engagement follows target
     [SerializeField] float murmurBelow = 0.4f;
 
+    [Header("Eye contact")]
+    [SerializeField] bool eyeContact = true;
+    [Tooltip("Overall engagement lost per second when the whole audience is ignored")]
+    [SerializeField] float neglectDrop = 0.03f;
+
     public float Engagement { get; private set; } = 0.7f;
     public State Current { get; private set; } = State.Idle;
     public float Intensity { get => intensity; set => intensity = Mathf.Clamp01(value); }
@@ -51,6 +56,20 @@ public class AudienceManager : MonoBehaviour
     public float TargetSeconds { get; set; }
 
     public event Action<State> StateChanged;
+
+    /// <summary>Where the speaker looks (Left / Center / Right / Notes / Away) and the eye contact score.</summary>
+    public GazeTracker Gaze { get; } = new GazeTracker();
+
+    /// <summary>
+    /// Engagement for one audience member: the shared value minus a penalty if the speaker
+    /// has ignored that member's side of the room. Audience members call this instead of Engagement.
+    /// </summary>
+    public float EngagementFor(Component member)
+    {
+        if (!eyeContact || Current != State.Listening) return Engagement;
+        float strength = 0.4f + 0.6f * intensity;      // friendly audience forgives more
+        return Mathf.Clamp01(Engagement - Gaze.PenaltyFor(member) * strength);
+    }
 
     readonly List<IAudienceMember> members = new List<IAudienceMember>();
     float target = 0.7f;
@@ -107,6 +126,12 @@ public class AudienceManager : MonoBehaviour
         SessionSeconds = engagementSum = 0f;
         GoodPauses = LongPauses = 0;
         wasSpeaking = longCounted = false;
+
+        var visible = new List<Component>();
+        foreach (var m in members) if (IsVisible(m)) visible.Add((Component)m);
+        Vector3 head = Camera.main != null ? Camera.main.transform.position : transform.position;
+        Gaze.Begin(head, visible);
+
         SetState(State.Listening);
     }
 
@@ -147,6 +172,13 @@ public class AudienceManager : MonoBehaviour
                 target -= longPauseDrop * dt;
                 if (!longCounted) { LongPauses++; longCounted = true; }
             }
+        }
+
+        // eye contact: track where the head points; ignored parts of the room lower engagement
+        if (eyeContact && Camera.main != null)
+        {
+            Gaze.Tick(Camera.main.transform.forward, dt);
+            target -= neglectDrop * Gaze.NeglectedShare * dt;
         }
 
         // comfort floor: lower intensity -> audience never drops too low
