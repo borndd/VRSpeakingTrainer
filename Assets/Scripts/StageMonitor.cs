@@ -28,7 +28,7 @@ public class StageMonitor : MonoBehaviour
     Transform barFill;
     Material fillMat, micMat;
     TextMeshPro header, timer, engagement, micText, pauseText, footer, gradeText, tipText;
-    readonly TextMeshPro[] cardValues = new TextMeshPro[4];
+    readonly TextMeshPro[] cardValues = new TextMeshPro[5];
     GameObject liveGroup, resultGroup;
     float barWidth, barHeight;
 
@@ -95,11 +95,11 @@ public class StageMonitor : MonoBehaviour
         resultGroup = new GameObject("Results");
         resultGroup.transform.SetParent(face, false);
         Transform res = resultGroup.transform;
-        string[] labels = { "Time", "Engagement", "Good pauses", "Long silences" };
-        float cw = w * 0.21f;
-        for (int i = 0; i < 4; i++)
+        string[] labels = { "Time", "Engagement", "Good pauses", "Long silences", "Eye contact" };
+        float cw = w * 0.168f;
+        for (int i = 0; i < labels.Length; i++)
         {
-            float x = -w * 0.345f + i * w * 0.23f;
+            float x = -w * 0.368f + i * w * 0.184f;
             Box("Card" + i, res, new Vector3(x, h * 0.08f, ZBack), new Vector3(cw, h * 0.30f, 0.002f), Mat(new Color(0.10f, 0.13f, 0.20f)));
             cardValues[i] = Txt("Value" + i, res, new Vector3(x, h * 0.13f), new Vector2(cw * 0.9f, h * 0.14f), TextAlignmentOptions.Center);
             TextMeshPro label = Txt("Label" + i, res, new Vector3(x, 0f), new Vector2(cw * 0.9f, h * 0.06f), TextAlignmentOptions.Center);
@@ -118,13 +118,15 @@ public class StageMonitor : MonoBehaviour
         bool results = state == AudienceManager.State.Applause;
         liveGroup.SetActive(!results);
         resultGroup.SetActive(results);
-        timer.text = FormatTime(audience.SessionSeconds);
+        float goal = audience.TargetSeconds;
+        timer.text = goal > 0f ? $"{FormatTime(audience.SessionSeconds)} <size=60%><color=#9AA1B3>/ {FormatTime(goal)}</color></size>"
+                               : FormatTime(audience.SessionSeconds);
 
         if (state == AudienceManager.State.Idle)
         {
             header.text = "READY"; header.color = Accent;
             timer.color = Grey;
-            engagement.text = "Press A (F1) to start"; engagement.color = Color.white;
+            engagement.text = "Choose Start in the menu"; engagement.color = Color.white;
             SetBar(0f);
             footer.text = $"Comfort: {audience.IntensityLabel}   X (F3) to change";
         }
@@ -132,11 +134,19 @@ public class StageMonitor : MonoBehaviour
         {
             float e = audience.Engagement;
             header.text = "<color=#F24D4D>●</color> LIVE"; header.color = Color.white;
-            timer.color = Color.white;
+            timer.color = TimeColor(audience.SessionSeconds, goal, Color.white);
             engagement.text = $"Engagement {Mathf.RoundToInt(e * 100f)}%";
             engagement.color = Gauge(e);
             SetBar(e);
-            footer.text = $"Comfort: {audience.IntensityLabel}   B (F2) to end";
+            footer.text = $"Looking: {LookName(audience.Gaze.Current)}    Comfort: {audience.IntensityLabel}    B (F2) to end";
+        }
+        else if (state == AudienceManager.State.Questions)
+        {
+            header.text = "Q & A"; header.color = Yellow;
+            timer.color = Grey;
+            engagement.text = "Answer the question"; engagement.color = Color.white;
+            SetBar(audience.Engagement);
+            footer.text = "B (F2) = next question";
         }
         else // results
         {
@@ -144,12 +154,16 @@ public class StageMonitor : MonoBehaviour
             header.text = "RESULTS"; header.color = Yellow;
             timer.color = Grey;
             cardValues[0].text = FormatTime(audience.SessionSeconds);
+            cardValues[0].color = TimeColor(audience.SessionSeconds, goal, Color.white);
             cardValues[1].text = $"{Mathf.RoundToInt(avg * 100f)}%";
             cardValues[1].color = Gauge(avg);
             cardValues[2].text = audience.GoodPauses.ToString();
             cardValues[2].color = Green;
             cardValues[3].text = audience.LongPauses.ToString();
             cardValues[3].color = audience.LongPauses > 2 ? Red : Color.white;
+            float eye = audience.Gaze.Score;
+            cardValues[4].text = $"{Mathf.RoundToInt(eye * 100f)}%";
+            cardValues[4].color = Gauge(eye);
             string grade = avg >= 0.8f ? "A" : avg >= 0.65f ? "B" : avg >= 0.5f ? "C" : "D";
             gradeText.text = grade;
             gradeText.color = grade == "A" ? Green : grade == "B" ? Accent : grade == "C" ? Yellow : Red;
@@ -165,13 +179,28 @@ public class StageMonitor : MonoBehaviour
         micText.text = !hasMic ? "No microphone" : speaking ? "Speaking" : "Silent";
         micText.color = speaking ? Green : Grey;
         float pause = audience.CurrentSilence;
-        pauseText.text = state == AudienceManager.State.Listening ? $"Pause {pause:0.0} s" : "";
+        float liveWpm = audience.LiveWordsPerMinute;
+        string pace = liveWpm > 0f ? $"   {liveWpm:0} wpm" : "";
+        pauseText.text = state == AudienceManager.State.Listening ? $"Pause {pause:0.0} s{pace}" : "";
         pauseText.color = pause > 4f ? Red : pause > 2.5f ? Yellow : Grey;
     }
 
     string Tip(float avg)
     {
         float minutes = Mathf.Max(audience.SessionSeconds / 60f, 0.5f);
+        float goal = audience.TargetSeconds;
+        if (goal > 0f && audience.SessionSeconds > goal + 15f) return $"Tip: you went over your {FormatTime(goal)} goal. Cut one point.";
+        if (goal > 0f && audience.SessionSeconds < goal * 0.6f) return "Tip: the talk was short for your goal. Add an example.";
+        var gaze = audience.Gaze;
+        if (gaze.LookingAtAudience < 0.5f)
+            return $"Tip: look up more. You looked at the audience only {Mathf.RoundToInt(gaze.LookingAtAudience * 100f)}% of the time.";
+        if (gaze.AudienceShare(gaze.Weakest) < 0.15f)
+            return $"Tip: look at the {LookName(gaze.Weakest).ToLower()} side more. It got only {Mathf.RoundToInt(gaze.AudienceShare(gaze.Weakest) * 100f)}% of your eye contact.";
+        float wpm = audience.WordsPerMinute;
+        if (audience.PaceLabel == "Fast") return $"Tip: slow down a little (~{wpm:0} words/min). Aim for 120-160.";
+        if (audience.PaceLabel == "Slow") return $"Tip: speed up a little (~{wpm:0} words/min). Aim for 120-160.";
+        if (audience.VarietyLabel == "Flat") return "Tip: your voice sounded flat. Go up and down in tone on key words.";
+        if (audience.VolumeLabel == "Quiet") return "Tip: speak louder, so the back row can hear you.";
         if (audience.LongPauses > 2) return "Tip: avoid long silences. Keep a note ready for the next point.";
         if (audience.GoodPauses / minutes < 2f) return "Tip: use more short pauses (1-2 s) after key points.";
         if (avg < 0.6f) return "Tip: vary your pace and pause between ideas.";
@@ -185,6 +214,23 @@ public class StageMonitor : MonoBehaviour
         Vector3 p = barFill.localPosition;
         barFill.localPosition = new Vector3(-barWidth / 2f + barWidth * value / 2f, p.y, p.z);
         fillMat.SetColor("_BaseColor", Gauge(value));
+    }
+
+    static string LookName(GazeTracker.Zone z) => z switch
+    {
+        GazeTracker.Zone.Left => "Left",
+        GazeTracker.Zone.Center => "Center",
+        GazeTracker.Zone.Right => "Right",
+        GazeTracker.Zone.Notes => "Notes",
+        _ => "Away",
+    };
+
+    // talk length vs. goal: normal -> yellow in the last 30 s -> red when over time
+    static Color TimeColor(float t, float goal, Color normal)
+    {
+        if (goal <= 0f) return normal;
+        if (t > goal) return Red;
+        return t > goal - 30f ? Yellow : normal;
     }
 
     static Color Gauge(float v) => v < 0.5f ? Color.Lerp(Red, Yellow, v * 2f) : Color.Lerp(Yellow, Green, (v - 0.5f) * 2f);

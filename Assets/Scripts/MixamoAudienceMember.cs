@@ -36,6 +36,12 @@ public class MixamoAudienceMember : MonoBehaviour, IAudienceMember
     bool bored, chatsBeforeTalk;
     string current;
 
+    // read by AudienceBodyLanguage
+    public bool IsBored => bored && current == "Bored";
+    public bool IsClapping => Time.time < clapUntil;
+    public bool IsTalking => Time.time < murmurUntil || current == "Talking";
+    public float Engagement01 => audience == null ? 0.7f : Mathf.Clamp01((audience.EngagementFor(this) + offset) * sensitivity);
+
     void Awake()
     {
         anim = GetComponent<Animator>();
@@ -46,12 +52,29 @@ public class MixamoAudienceMember : MonoBehaviour, IAudienceMember
         offset = Random.Range(-0.08f, 0.08f);
         chatsBeforeTalk = Random.value < 0.5f;
         anim.Play("Attentive", 0, Random.value);               // random start frame
+
+        // extra moves (nod, lean, phone, hand raise...) and a unique look per seat
+        if (GetComponent<AudienceBodyLanguage>() == null) gameObject.AddComponent<AudienceBodyLanguage>();
+        if (GetComponent<AudienceLooks>() == null) gameObject.AddComponent<AudienceLooks>();
     }
 
     void Start()
     {
         audience = FindFirstObjectByType<AudienceManager>();
         if (audience != null) audience.Register(this);
+        // no sound files assigned? use the sounds generated in code
+        if (murmurClips == null || murmurClips.Length == 0) murmurClips = SoundBank.Murmurs;
+        if (clapClips == null || clapClips.Length == 0) clapClips = SoundBank.Claps;
+        if (voice == null)
+        {
+            voice = GetComponent<AudioSource>();
+            if (voice == null) voice = gameObject.AddComponent<AudioSource>();
+            voice.playOnAwake = false;
+            voice.spatialBlend = 1f;            // 3D: the sound comes from this seat
+            voice.minDistance = 1.5f;
+            voice.maxDistance = 25f;
+            voice.rolloffMode = AudioRolloffMode.Linear;
+        }
     }
 
     void OnDestroy()
@@ -97,7 +120,7 @@ public class MixamoAudienceMember : MonoBehaviour, IAudienceMember
 
             default: // Listening
                 if (Time.time < murmurUntil) return "Talking";
-                float e = Mathf.Clamp01((audience.Engagement + offset) * sensitivity);
+                float e = Mathf.Clamp01((audience.EngagementFor(this) + offset) * sensitivity);
                 if (bored && e > patience + hysteresis) bored = false;
                 else if (!bored && e < patience - hysteresis) bored = true;
                 return bored ? "Bored" : "Attentive";

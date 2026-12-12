@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 /// Controls for the talk. Bindings are created in code, so no Input Actions asset is needed.
 ///   Start talk      : A (right controller)  or F1
 ///   End talk        : B (right controller)  or F2
-///   Comfort level   : X (left controller)   or F3  (Low / Medium / High)
+///   Comfort level   : X (left controller)   or F3  (Friendly / Normal / Strict)
 /// F-keys are used so they do not clash with the XR Device Simulator in the Editor.
 /// </summary>
 public class SessionInput : MonoBehaviour
@@ -51,7 +51,9 @@ public class SessionInput : MonoBehaviour
 
     void OnStart(InputAction.CallbackContext _)
     {
-        if (audience != null && audience.Current != AudienceManager.State.Listening) audience.StartSession();
+        // start only from the ready screen or after the results (not in the middle of the Q&A)
+        if (audience != null && (audience.Current == AudienceManager.State.Idle || audience.Current == AudienceManager.State.Applause))
+            audience.StartSession();
     }
 
     void OnEnd(InputAction.CallbackContext _)

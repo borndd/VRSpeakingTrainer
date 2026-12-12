@@ -3,6 +3,9 @@ using UnityEngine;
 
 // Puts a lecture-hall seat exactly under this audience member when Play starts.
 // It uses the hips bone of the sitting animation, so the person never sits inside or beside a chair.
+// Some clips (e.g. Bored) move the hips to another place, which pushed the body into the chair.
+// So after every animation frame we pin the hips back to the spot the seat was built for
+// (LateUpdate): the person can still slouch and move, but stays on the cushion.
 [RequireComponent(typeof(Animator))]
 public class AutoChair : MonoBehaviour
 {
@@ -13,7 +16,11 @@ public class AutoChair : MonoBehaviour
     [SerializeField] float backrestThickness = 0.04f;
     [SerializeField] float backrestHeight = 0.36f;     // low backrest, so the next row stays visible
 
+    [SerializeField] bool pinHipsToSeat = true;
+
     static Material seatMat, frameMat;
+    Transform hips, seat;
+    Vector3 hipsOnSeat;      // where the hips belong, in the seat's space
 
     IEnumerator Start()
     {
@@ -29,7 +36,7 @@ public class AutoChair : MonoBehaviour
         yield return null;
 
         Animator anim = GetComponent<Animator>();
-        Transform hips = anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null;
+        hips = anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.Hips) : null;
         if (hips == null) yield break;
 
         if (seatMat == null)
@@ -43,6 +50,8 @@ public class AutoChair : MonoBehaviour
         float seatTop = hips.position.y - hipsAboveSeat - floorY;      // seat height above this person's floor
         var root = new GameObject(name + " Seat").transform;
         root.SetPositionAndRotation(new Vector3(hips.position.x, floorY, hips.position.z), rot);
+        seat = root;
+        hipsOnSeat = root.InverseTransformPoint(hips.position);
 
         float back = -backrestDistance;
         Part(root, "Cushion",   new Vector3(0f, seatTop - 0.04f, 0.06f), new Vector3(0.48f, 0.07f, 0.40f), seatMat);
@@ -52,6 +61,13 @@ public class AutoChair : MonoBehaviour
         Part(root, "Foot",      new Vector3(0f, 0.015f, 0.04f), new Vector3(0.40f, 0.03f, 0.34f), frameMat);
         Part(root, "Armrest L", new Vector3(-0.27f, seatTop + 0.18f, 0.04f), new Vector3(0.04f, 0.04f, 0.34f), frameMat);
         Part(root, "Armrest R", new Vector3(0.27f, seatTop + 0.18f, 0.04f), new Vector3(0.04f, 0.04f, 0.34f), frameMat);
+    }
+
+    void LateUpdate()
+    {
+        if (!pinHipsToSeat || hips == null || seat == null) return;
+        // move the hips (and with them the whole body) back onto the seat
+        hips.position = seat.TransformPoint(hipsOnSeat);
     }
 
     static void Part(Transform parent, string name, Vector3 localPos, Vector3 size, Material m)

@@ -35,6 +35,13 @@ public class KeepInHall : MonoBehaviour
             ResetToStart();
     }
 
+    /// <summary>Move the player to a new home spot (used when changing rooms) and keep them there.</summary>
+    public void SetHome(Vector3 position)
+    {
+        startPos = position;
+        ResetToStart();
+    }
+
     public void ResetToStart()
     {
         if (cc) cc.enabled = false;

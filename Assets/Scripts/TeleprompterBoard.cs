@@ -34,6 +34,18 @@ public class TeleprompterBoard : MonoBehaviour
         new Card { title = "Conclusion", notes = "Summarise and thank the audience." },
     };
 
+    [Header("Q&A")]
+    [Tooltip("Questions the audience asks after your talk (Q&A practice). Edit them to match your talk. " +
+             "Lines starting with '?' in the Speech File are added too.")]
+    [SerializeField] List<string> audienceQuestions = new List<string>
+    {
+        "How does the app know when you pause?",
+        "Why is VR better than practising in front of a mirror?",
+        "Can it help people with a strong fear of speaking?",
+        "How does the audience decide when to get bored?",
+        "What would you add in the next version?",
+    };
+
     [Header("Placement")]
     [Tooltip("Where the speaker's eyes are (stage spot of the XR Origin + eye height). The board turns to face it.")]
     [SerializeField] Vector3 speakerEyes = new Vector3(0f, 1.9f, -0.4f);
@@ -138,6 +150,28 @@ public class TeleprompterBoard : MonoBehaviour
         return t;
     }
 
+    /// <summary>Titles of the sections of the talk (used by QuestionTime to ask about your topics).</summary>
+    public List<string> SectionTitles()
+    {
+        var titles = new List<string>();
+        foreach (var c in cards) if (!string.IsNullOrWhiteSpace(c.title)) titles.Add(c.title);
+        return titles;
+    }
+
+    /// <summary>Your own expected questions: the Audience Questions list + lines starting with "?" in the speech file.</summary>
+    public List<string> OwnQuestions()
+    {
+        var list = new List<string>();
+        foreach (var q in audienceQuestions) if (!string.IsNullOrWhiteSpace(q)) list.Add(q.Trim());
+        if (speechFile == null) return list;
+        foreach (var raw in speechFile.text.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.StartsWith("?") && line.Length > 1) list.Add(line.TrimStart('?').Trim());
+        }
+        return list;
+    }
+
     static List<Card> Parse(string text)
     {
         var list = new List<Card>();
@@ -145,6 +179,7 @@ public class TeleprompterBoard : MonoBehaviour
         foreach (var raw in text.Split('\n'))
         {
             string line = raw.Trim();
+            if (line.StartsWith("?")) continue;               // audience questions (QuestionTime), not notes
             if (line.StartsWith("#"))
             {
                 current = new Card { title = line.TrimStart('#').Trim(), notes = "" };
